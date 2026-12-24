@@ -65,6 +65,11 @@ function createApp() {
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
 app.use(express.json({ limit: '512kb' }));
+// Parser errors can include excerpts from sensitive request bodies.
+app.use((err, req, res, next) => {
+  if (!err.status || err.status < 400 || err.status >= 500) return next(err);
+  res.status(err.status).json({ok:false,error:{code:'invalid_body',message:'Invalid request body'}});
+});
 
 // Security headers
 app.use((req, res, next) => {
@@ -402,7 +407,7 @@ app.post('/panel/geo', requireAuth, async (req, res) => {
         if (!Array.isArray(data)) throw new Error('Custom GeoIP provider returned an unsupported payload');
         for (const d of data) {
           if (d.status !== 'success') {
-            console.warn(`[GEO] lookup failed for ${d.query}: ${d.message||'unknown'}`);
+            console.warn('[GEO] No lookup result');
             continue;
           }
           const entry = { ip: d.query, lat: d.lat, lon: d.lon, country: d.country, city: d.city, ts: now };
@@ -411,7 +416,7 @@ app.post('/panel/geo', requireAuth, async (req, res) => {
         }
       }
     } catch (e) {
-      console.error(`[GEO] ${GEOIP_PROVIDER} error:`, e.message);
+      console.error('[GEO] Lookup failed');
     }
   }
 
@@ -421,6 +426,7 @@ app.post('/panel/geo', requireAuth, async (req, res) => {
 
 // ─── Telemt API Proxy ─────────────────────────────────────────────────────────
 app.use('/api', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   // Audit mutating Telemt API calls
   if (!['GET','HEAD'].includes(req.method)) {
     audit('telemt_api_' + req.method.toLowerCase(), req.session.username, req.ip, { path: req.path });
@@ -432,7 +438,9 @@ app.use('/api', requireAuth, async (req, res) => {
   if (TELEMT_TOKEN)            headers['Authorization'] = TELEMT_TOKEN;
   if (req.headers['if-match']) headers['If-Match']      = req.headers['if-match'];
 
-  const opts = { method: req.method, headers };
+  if (req.headers['if-runtime-match']) headers['If-Runtime-Match'] = req.headers['if-runtime-match'];
+
+  const opts = { method: req.method, headers, redirect: 'error' };
   if (['POST', 'PATCH', 'PUT'].includes(req.method) && req.body)
     opts.body = JSON.stringify(req.body);
 
@@ -454,8 +462,8 @@ app.use('/api', requireAuth, async (req, res) => {
   } catch (e) {
     if (e.name === 'TimeoutError')
       return res.status(504).json({ ok: false, error: { code: 'proxy_timeout', message: 'Upstream timeout' } });
-    console.error('[PROXY] Error:', e.message);
-    res.status(502).json({ ok: false, error: { code: 'proxy_error', message: e.message } });
+    console.error('[PROXY] Upstream request failed');
+    res.status(502).json({ ok: false, error: { code: 'proxy_error', message: 'Upstream request failed' } });
   }
 });
 

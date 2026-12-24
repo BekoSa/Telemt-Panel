@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const clientPath = path.join(__dirname, '..', 'src', 'client.jsx');
 const legacyPath = path.join(__dirname, '..', 'public', 'index.html');
-const source = fs.readFileSync(fs.existsSync(clientPath) ? clientPath : legacyPath, 'utf8');
+const source = fs.readFileSync(fs.existsSync(clientPath) ? clientPath : legacyPath, 'utf8') + fs.readFileSync(path.join(__dirname,'../src/configuration.jsx'),'utf8');
 const webExplorerPath = path.join(__dirname, '..', 'src', 'web-sessions-explorer.jsx');
 const webExplorerSource = fs.existsSync(webExplorerPath) ? fs.readFileSync(webExplorerPath, 'utf8') : '';
 
@@ -96,14 +96,14 @@ test('WEB runtime can close an explicit active session reference and track its o
 
 test('Telemt config editor preserves optimistic concurrency revision', () => {
   assert.match(source, /function TelemtConfigPage\(/);
-  assert.match(source, /api\('\/config'\)/);
-  assert.match(source, /api\('\/config','PATCH',patch,revision\)/);
+  assert.match(source, /fetchIf\('config_get','\/config'\)/);
+  assert.match(source, /api\('\/config','PATCH',patch,revision,runtime\)/);
   assert.match(source, /revision_conflict/);
   assert.match(source, />Configuration</);
 });
 
 test('Telemt config reload uses bounded drain with rollback and polls status', () => {
-  assert.match(source, /api\('\/system\/reload','POST',\{mode:'drain',timeout_secs:30,failure_policy:'rollback'\}\)/);
+  assert.match(source, /api\('\/system\/reload','POST',\{mode:'drain',timeout_secs:30,failure_policy:'rollback'\},revision\)/);
   assert.match(source, /api\('\/system\/reload\/'\+reloadId\)/);
   assert.match(source, /deferred_process_fields/);
   assert.match(source, /rolled_back/);

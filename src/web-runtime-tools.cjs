@@ -1,6 +1,6 @@
 'use strict';
 
-const {validateHost} = require('./link-configurator.cjs');
+const {validateWebHost} = require('./link-configurator.cjs');
 
 const FILTER_ORDER = ['ip','host','user','user_agent_id','key_id','carrier','state'];
 const TERMINAL_STATES = new Set(['completed','cancelled','failed']);
@@ -24,7 +24,11 @@ function buildWebVhostPatch(config, {vhostIndex, host, username, secretMode}) {
     throw new Error('Select an existing WEB vhost before saving');
   }
   if (!['plain','dd'].includes(secretMode)) throw new Error('WEB secret mode must be plain or dd');
-  const safeHost = validateHost(host);
+  const selected = vhosts[vhostIndex];
+  if (selected.hosts || selected.host?.includes('*')) {
+    throw new Error('Group and wildcard selectors must be edited in Configuration');
+  }
+  const safeHost = validateWebHost(host);
   if (!username || typeof username !== 'string') throw new Error('WEB username is required');
 
   const nextVhosts = vhosts.map((vhost, index) => {

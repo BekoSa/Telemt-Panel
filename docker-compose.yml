@@ -1,6 +1,6 @@
 services:
   telemt-panel:
-    image: ghcr.io/BekoSa/Telemt-Panel:${PANEL_IMAGE_TAG:-latest}
+    image: ghcr.io/bekosa/telemt-panel:${PANEL_IMAGE_TAG:-latest}
     restart: unless-stopped
     ports:
       - "3000:3000"

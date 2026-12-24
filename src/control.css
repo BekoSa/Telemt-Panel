@@ -1,0 +1,73 @@
+body .stat-label,body .stat-sub,body .data-key,body .last-upd,body .nav-section,body .tag{font-size:12px}
+body .data-key{white-space:normal;overflow-wrap:anywhere}
+body .copy-btn{min-width:36px;min-height:36px;font-size:17px;color:var(--text2)}
+body .data-val{padding:4px 10px;overflow-wrap:anywhere}
+body .data-row{grid-template-columns:minmax(120px,32%) minmax(0,1fr)}
+dialog.modal{margin:auto;position:fixed;width:calc(100% - 24px);color:var(--text);overscroll-behavior:contain}
+dialog.modal::backdrop{background:rgba(0,0,0,.78)}
+dialog.modal .btn{min-height:36px;white-space:normal}
+.private-link,.control .actions,.control-meta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+.private-link code{flex-basis:100%;overflow-wrap:anywhere}
+.control{max-width:1220px;overflow-wrap:anywhere}
+.control .page-hdr,.control .page-actions,.control .tabs{flex-wrap:wrap;gap:6px}
+.control .page-hdr{margin-bottom:10px}
+.control-meta{font:12px var(--mono);color:var(--text2);line-height:1.55}
+.control-meta span{padding:4px 8px;background:var(--bg3)}
+.control-meta code{min-width:0}
+.control .tab{border:0;border-bottom:2px solid transparent;background:none;font-family:inherit;padding:10px 12px}
+.control .tab.active{border-bottom-color:var(--accent)}
+.control h2{font-size:16px;margin-bottom:8px}
+.control h3{margin:18px 0 8px;font-size:15px}
+.control p,.control small,.control summary,.control label{font-size:13px;color:var(--text2);margin:8px 0}
+.control summary{cursor:pointer}
+.control .warning{color:var(--warn)}
+.control [role=status]:not(:empty),.control .review{padding:12px;background:var(--accent3);color:var(--accent);margin-bottom:14px}
+.control fieldset{min-width:0;border:0}
+.control .policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:16px 0}
+.policy-field{background:var(--bg2);border:1px solid var(--border);padding:14px;min-width:0}
+.policy-field label{font-weight:600}
+.control .actions .form-input{flex:1;min-width:95px}
+.control .rate{display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:12px;align-items:center;border-bottom:1px solid var(--border)}
+.control .btn{min-height:38px;white-space:normal}
+.control textarea{display:block;margin:12px 0;line-height:1.5;resize:vertical}
+.control input:disabled,.control select:disabled{opacity:.8}
+body button:focus-visible,body summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nav-scroll{display:none}
+@media(max-width:800px){
+  .control .rate{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rate code{grid-column:1/-1;margin-top:8px}
+  .control .rate button{margin-bottom:8px}
+  body .data-row{grid-template-columns:40% minmax(0,1fr)}
+  .control .tabs{display:grid;grid-template-columns:1fr 1fr}
+  .control .tab{padding:10px 3px;white-space:normal}
+  .control .card{padding:12px}
+}
+@media(max-width:760px){
+  .sidebar .nav-scroll{display:block;position:sticky;right:0;flex:0 0 40px;cursor:pointer;background:var(--bg2);color:var(--accent);box-shadow:-10px 0 12px var(--bg1);border:0;border-left:1px solid var(--border2);font-size:23px}
+  .nav-scroll::after{content:'›'}
+  .end .nav-scroll::after{content:'‹'}
+  body .sidebar{scroll-padding-right:46px}
+  .card-grid .startup{grid-column:1/-1}
+  .main .stat-card{padding:10px;overflow-wrap:anywhere}
+  body .copy-btn{min-width:44px;min-height:44px}
+  .main .data-key,.main .data-val{padding:6px 8px}
+  dialog.modal{padding:14px}
+  dialog.modal .btn{min-height:42px}
+  .topbar .topbar-user{max-width:28vw;overflow:hidden;padding:4px}
+  .topbar .topbar-brand{padding:0 8px}
+  .topbar .topbar-right{padding:0 6px}
+  .control .page-actions{width:100%}
+  .control .page-actions .btn{padding:8px;flex:1}
+}
+@media(min-width:1000px){
+  .control .card-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .control .policy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:1320px){
+  .control .policy-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.link-endpoint{display:grid;grid-template-columns:minmax(0,2fr) minmax(130px,1fr);gap:10px}
+@media(max-width:500px){
+  .link-endpoint{grid-template-columns:1fr;gap:0}
+  dialog.modal .form-row>div{font-size:12px!important}
+}

@@ -80,3 +80,20 @@ test('GeoIP enrichment is enabled securely by default while private IPs stay loc
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, data: [], meta: { sent: 1, resolved: 0 } });
 });
+
+test('logout invalidates the original cookie and requires the session CSRF token', async()=>{
+  const login=await fetch(baseUrl+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username:'admin',password:'test-password'})});
+  const headers={Cookie:login.headers.get('set-cookie').split(';')[0]};
+  const logout=()=>fetch(baseUrl+'/auth/logout',{method:'POST',headers});
+  assert.equal((await logout()).status,403);
+  headers['X-CSRF-Token']=(await login.json()).csrfToken;
+  assert.equal((await logout()).status,200);
+  assert.equal((await fetch(baseUrl+'/auth/me',{headers})).status,401);
+});
+
+test('JSON parser errors omit submitted values',async()=>{
+  const response=await fetch(baseUrl+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"password":demo_marker}'});
+  assert.equal(response.status,400);
+  assert.deepEqual(await response.json(),{ok:false,error:{code:'invalid_body',message:'Invalid request body'}});
+});

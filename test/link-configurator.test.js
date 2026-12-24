@@ -96,3 +96,21 @@ test('client integrates a manual configurator with separate local and Telemt per
   assert.match(component, /WEB config editable/);
   assert.doesNotMatch(component, /WEB config is not editable by Telemt 3\.5\.7 Control API/);
 });
+
+test('3.5.17 WEB links match upstream base_path examples in both modes', () => {
+  const secret = '000102030405060708090a0b0c0d0e0f';
+  for (const [kind, marked] of [['web-plain','cAABAgMEBQYHCAkKCwwNDg8'], ['web-dd','cN0AAQIDBAUGBwgJCgsMDQ4P']]) {
+    const link = buildConnectionLink({kind, host:'proxy.example.com', basePath:'dobry-cola/super_app', secret});
+    assert.equal(link, 'tg://webproxy?server=proxy.example.com%2Fdobry-cola%2Fsuper_app&secret=' + marked);
+    const parsed = parseConnectionLink(link);
+    assert.equal(parsed.basePath, 'dobry-cola/super_app');
+    assert.equal(parsed.baseSecret, secret);
+    assert.equal(parsed.secretMode, kind.slice(4));
+  }
+  for (const basePath of ['/x','x/','x//y','../x','x'.repeat(129)]) {
+    assert.throws(() => buildConnectionLink({kind:'web-dd',host:'proxy.example.com',basePath,secret}));
+  }
+  for (const host of ['localhost','192.0.2.1','host.test:443','bad_.test']) {
+    assert.throws(() => buildConnectionLink({kind:'web-dd',host,secret}));
+  }
+});

@@ -11,7 +11,7 @@
 :root{
   --bg:#07090d;--bg1:#0c1018;--bg2:#111720;--bg3:#162030;
   --border:#1e2d3e;--border2:#253545;
-  --text:#b8cfe4;--text2:#7a96b0;--text3:#3d5570;
+  --text:#b8cfe4;--text2:#9cb4cb;--text3:#819ab3;
   --accent:#00e5b4;--accent2:rgba(0,229,180,.12);--accent3:rgba(0,229,180,.06);
   --warn:#f5a832;--warn2:rgba(245,168,50,.12);
   --err:#ff4a5e;--err2:rgba(255,74,94,.12);
@@ -66,7 +66,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14
 
 /* ── Sidebar ─────────────────────────────── */
 .nav-section{padding:6px 12px 2px;font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text3);font-family:var(--mono)}
-.nav-item{display:flex;align-items:center;gap:10px;padding:7px 16px;cursor:pointer;color:var(--text2);font-size:13px;font-weight:500;transition:all .15s;border-left:2px solid transparent}
+.nav-item{background:none;border:0;font:inherit;display:flex;align-items:center;gap:10px;padding:7px 16px;cursor:pointer;color:var(--text2);font-size:13px;font-weight:500;transition:all .15s;border-left:2px solid transparent}
 .nav-item:hover{color:var(--text);background:var(--bg2)}
 .nav-item.active{color:var(--accent);background:var(--accent3);border-left-color:var(--accent)}
 .nav-item svg{width:15px;height:15px;flex-shrink:0;opacity:.8}
@@ -166,6 +166,21 @@ tbody tr:hover td{background:var(--bg2)}
 /* ── Session toast ───────────────────────── */
 .session-toast{position:fixed;bottom:24px;right:24px;background:var(--err);color:#fff;font-family:var(--mono);font-size:13px;padding:12px 20px;z-index:200;animation:slideup .3s ease}
 @keyframes slideup{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:760px){
+  .layout{grid-template-columns:minmax(0,1fr);grid-template-rows:48px auto minmax(0,1fr);height:100dvh}
+  .sidebar{flex-direction:row;overflow-x:auto;padding:0;border-bottom:1px solid var(--border)}
+  .sidebar>div,.topbar-status{display:none}
+  .nav-item{flex:none;padding:12px;border:0;border-bottom:2px solid transparent}
+  .nav-item.active{border-bottom-color:var(--accent)}
+  .topbar-brand{width:auto;padding:0 12px}
+  .topbar-right{padding:0 10px;gap:8px}
+  .main{padding:14px}
+  .card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .stat-card{padding:12px}
+  .data-row{grid-template-columns:40% 60%}
+  .page-hdr,.page-actions{flex-wrap:wrap;gap:8px}
+}
 </style>
 </head>
 <body>

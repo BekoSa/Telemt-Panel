@@ -86,3 +86,10 @@ test('WEB close operation terminal states are explicit', () => {
   assert.equal(isTerminalOperation({state:'cancelled'}), true);
   assert.equal(isTerminalOperation({state:'failed'}), true);
 });
+
+test('grouped and wildcard selectors must never be replaced by a single host', () => {
+  for (const selector of [{hosts:['one.example','two.example']},{host:'*.example.org'}]) {
+    assert.throws(() => buildWebVhostPatch({web:{vhosts:[selector]}},
+      {vhostIndex:0,host:'one.example',username:'alice',secretMode:'dd'}), /selector/i);
+  }
+});
