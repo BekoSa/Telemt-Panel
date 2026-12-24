@@ -103,7 +103,7 @@ test('Telemt config editor preserves optimistic concurrency revision', () => {
 });
 
 test('Telemt config reload uses bounded drain with rollback and polls status', () => {
-  assert.match(source, /api\('\/system\/reload','POST',\{mode:'drain',timeout_secs:30,failure_policy:'rollback'\}\)/);
+  assert.match(source, /api\('\/system\/reload','POST',\{mode:'drain',timeout_secs:30,failure_policy:'rollback'\},revision\)/);
   assert.match(source, /api\('\/system\/reload\/'\+reloadId\)/);
   assert.match(source, /deferred_process_fields/);
   assert.match(source, /rolled_back/);

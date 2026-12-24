@@ -97,8 +97,13 @@ function CovBar({pct}) {
   );
 }
 function CopyBtn({text}) {
-  const [ok,setOk] = useState(false);
-  return <button className="copy-btn" onClick={()=>{navigator.clipboard?.writeText(text);setOk(true);setTimeout(()=>setOk(false),1500)}}>{ok?'✓':'⎘'}</button>;
+  const [ok,setOk] = useState(null);
+  return <button className="copy-btn" aria-label="Copy value" onClick={async e=>{
+    e.preventDefault();
+    try { await navigator.clipboard.writeText(text); setOk(true); }
+    catch { setOk(false); }
+    setTimeout(()=>setOk(null),1500);
+  }}>{ok===false?'!':ok?'✓':'⎘'}</button>;
 }
 function ErrBox({msg}){ return msg?<div className="error-box">⚠ {msg}</div>:null; }
 const isUnsupportedCapability = (code,status) => status===404 || code==='not_found';
@@ -153,21 +158,21 @@ function LoginPage({onLogin}) {
   };
 
   return (
-    <div className="login-wrap">
+    <main className="login-wrap">
       <div className="login-bg"/>
       <div className="login-grid"/>
       <div className="login-box">
-        <div className="login-logo">telemt<span>ctl</span></div>
+        <h1 className="login-logo">telemt<span>ctl</span></h1>
         <div className="login-sub">Control Panel — Authenticate to continue</div>
 
-        {err && <div className="login-err">⚠ {err}</div>}
+        {err && <div className="login-err" role="alert">⚠ {err}</div>}
 
         <form onSubmit={submit}>
-          <label className="login-label">Username</label>
-          <input className="login-input" value={user} onChange={e=>setUser(e.target.value)}
+          <label className="login-label" htmlFor="login-user">Username</label>
+          <input id="login-user" className="login-input" value={user} onChange={e=>setUser(e.target.value)}
             autoComplete="username" autoFocus placeholder="admin"/>
-          <label className="login-label">Password</label>
-          <input className="login-input" type="password" value={pass} onChange={e=>setPass(e.target.value)}
+          <label className="login-label" htmlFor="login-pass">Password</label>
+          <input id="login-pass" className="login-input" type="password" value={pass} onChange={e=>setPass(e.target.value)}
             autoComplete="current-password" placeholder="••••••••" style={{marginBottom:0}}/>
           <button className="login-btn" type="submit" disabled={loading||!user||!pass}>
             {loading ? 'Authenticating…' : 'Sign In →'}
@@ -180,7 +185,7 @@ function LoginPage({onLogin}) {
           <div className="login-cap"><div className="login-cap-label">Session</div><div className="login-cap-val">httpOnly cookie</div></div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -196,7 +201,7 @@ function DashboardPage() {
   return (
     <div>
       <div className="page-hdr">
-        <div className="page-title"><Icon d={IC.dashboard} size={20}/>Dashboard</div>
+        <h1 className="page-title"><Icon d={IC.dashboard} size={20}/>Dashboard</h1>
         <div className="page-actions"><button className="btn btn-ghost btn-sm" onClick={reload}><Icon d={IC.refresh}/>Refresh</button></div>
       </div>
       <div className="card-grid">
@@ -259,6 +264,7 @@ function DashboardPage() {
 // ─── Users ────────────────────────────────────────────────────────────────────
 function UsersPage() {
   const [users,setUsers] = useState([]);
+  const [listRevision,setListRevision] = useState(null);
   const [loading,setL]   = useState(false);
   const [err,setErr]     = useState(null);
   const [modal,setModal] = useState(null);
@@ -267,7 +273,7 @@ function UsersPage() {
 
   const load = useCallback(async () => {
     setL(true); setErr(null);
-    try { const r = await api('/users'); setUsers(r.data||[]); setTs(new Date().toLocaleTimeString()); }
+    try { const r = await api('/users'); setUsers(r.data||[]); setListRevision(r.revision||null); setTs(new Date().toLocaleTimeString()); }
     catch(e){ setErr(e.message); }
     finally{ setL(false); }
   },[]);
@@ -276,9 +282,8 @@ function UsersPage() {
   const del = async (u) => {
     if (!confirm(`Delete user "${u}"?`)) return;
     try {
-      let ifMatch = null;
-      try { const cur=await api('/users/'+u); ifMatch=cur.revision; } catch{}
-      await api('/users/'+u,'DELETE',null,ifMatch); load();
+      if (!listRevision) throw new Error('Refresh users before deleting');
+      await api('/users/'+u,'DELETE',null,listRevision); load();
     }
     catch(e){ alert('Error: '+e.message); }
   };
@@ -286,10 +291,10 @@ function UsersPage() {
   return (
     <div>
       <div className="page-hdr">
-        <div className="page-title"><Icon d={IC.users} size={20}/>Users</div>
+        <h1 className="page-title"><Icon d={IC.users} size={20}/>Users</h1>
         <div className="page-actions">
           <button className="btn btn-primary btn-sm" onClick={()=>setModal('create')}><Icon d={IC.add}/>New User</button>
-          <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading}><Icon d={IC.refresh}/></button>
+          <button className="btn btn-ghost btn-sm" aria-label="Refresh users" onClick={load} disabled={loading}><Icon d={IC.refresh}/></button>
         </div>
       </div>
       <RefreshBar loading={loading} onRefresh={load} lastTs={lastTs}/>
@@ -310,8 +315,8 @@ function UsersPage() {
                   <td><span className="mono">{u.active_unique_ips}</span></td>
                   <td style={{display:'flex',gap:4,flexWrap:'wrap'}}>
                     <button className="btn btn-ghost btn-sm" onClick={()=>setDetail(u)}>Detail</button>
-                    <button className="btn btn-ghost btn-sm" onClick={()=>setModal(u)}><Icon d={IC.edit}/></button>
-                    <button className="btn btn-danger btn-sm" onClick={()=>del(u.username)}><Icon d={IC.delete}/></button>
+                    <button className="btn btn-ghost btn-sm" aria-label={`Edit ${u.username}`} onClick={()=>setModal(u)}><Icon d={IC.edit}/></button>
+                    <button className="btn btn-danger btn-sm" aria-label={`Delete ${u.username}`} onClick={()=>del(u.username)}><Icon d={IC.delete}/></button>
                   </td>
                 </tr>
               ))}
@@ -320,7 +325,7 @@ function UsersPage() {
         </div>
       )}
       <ActiveUserIps/>
-      {modal&&<UserModal user={modal==='create'?null:modal} onClose={()=>{setModal(null);load();}}/>}
+      {modal&&<UserModal revision={listRevision} user={modal==='create'?null:modal} onClose={()=>{setModal(null);load();}}/>}
       {detail&&<UserDetailModal user={detail} onClose={()=>setDetail(null)} onEdit={(u)=>setModal(u)}/>}
     </div>
   );
@@ -342,7 +347,8 @@ function ActiveUserIps(){
   </div>;
 }
 
-function UserModal({user,onClose}) {
+function UserModal({user,onClose,revision}) {
+  const [ifMatch] = useState(revision);
   const [form,setForm] = useState({
     username:user?.username||'', secret:'', user_ad_tag:user?.user_ad_tag??'',
     max_tcp_conns:user?.max_tcp_conns??'', expiration_rfc3339:user?.expiration_rfc3339??'',
@@ -359,8 +365,7 @@ function UserModal({user,onClose}) {
       const body=user?buildPatchUserBody(user,form):buildCreateUserBody(form);
       if(!user) await api('/users','POST',body);
       else{
-        let ifMatch=null;
-        try{const cur=await api('/users/'+user.username);ifMatch=cur.revision;}catch{}
+        if (!ifMatch) throw new Error('Refresh users before editing');
         await api('/users/'+user.username,'PATCH',body,ifMatch);
       }
       onClose();
@@ -368,15 +373,15 @@ function UserModal({user,onClose}) {
   };
   return <div className="modal-overlay"><div className="modal">
     <div className="modal-title">{user?'Edit: '+user.username:'Create User'}</div><ErrBox msg={err}/>
-    {!user&&<div className="form-row"><label className="form-label">Username *</label><input className="form-input" value={form.username} onChange={set('username')} placeholder="[A-Za-z0-9_.-], 1..64 chars" autoFocus/></div>}
-    <div className="form-row"><label className="form-label">Secret</label><input className="form-input" value={form.secret} onChange={set('secret')} placeholder="32 hex chars (auto-generated if empty)" autoComplete="off"/></div>
-    <div className="form-row"><label className="form-label">Ad Tag</label><input className="form-input" value={form.user_ad_tag} onChange={set('user_ad_tag')} placeholder="32 hex chars (optional)"/></div>
-    <div className="form-row"><label className="form-label">Max TCP Connections</label><input className="form-input" type="number" min="0" value={form.max_tcp_conns} onChange={set('max_tcp_conns')} placeholder="Unlimited if empty"/></div>
-    <div className="form-row"><label className="form-label">Expiration (RFC3339)</label><input className="form-input" value={form.expiration_rfc3339} onChange={set('expiration_rfc3339')} placeholder="2027-01-01T00:00:00Z"/></div>
-    <div className="form-row"><label className="form-label">Data Quota (bytes)</label><input className="form-input" type="number" min="0" value={form.data_quota_bytes} onChange={set('data_quota_bytes')} placeholder="Unlimited if empty"/></div>
-    <div className="form-row"><label className="form-label">Upload rate limit (bps)</label><input className="form-input" type="number" min="0" value={form.rate_limit_up_bps} onChange={set('rate_limit_up_bps')} placeholder="Unlimited if empty"/></div>
-    <div className="form-row"><label className="form-label">Download rate limit (bps)</label><input className="form-input" type="number" min="0" value={form.rate_limit_down_bps} onChange={set('rate_limit_down_bps')} placeholder="Unlimited if empty"/></div>
-    <div className="form-row"><label className="form-label">Max Unique IPs</label><input className="form-input" type="number" min="0" value={form.max_unique_ips} onChange={set('max_unique_ips')} placeholder="Unlimited if empty"/></div>
+    {!user&&<div className="form-row"><label className="form-label" htmlFor="user-username">Username *</label><input id="user-username" className="form-input" value={form.username} onChange={set('username')} placeholder="[A-Za-z0-9_.-], 1..64 chars" autoFocus/></div>}
+    <div className="form-row"><label className="form-label" htmlFor="user-secret">Secret</label><input id="user-secret" className="form-input" value={form.secret} onChange={set('secret')} placeholder="32 hex chars (auto-generated if empty)" autoComplete="off"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-user_ad_tag">Ad Tag</label><input id="user-user_ad_tag" className="form-input" value={form.user_ad_tag} onChange={set('user_ad_tag')} placeholder="32 hex chars (optional)"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-max_tcp_conns">Max TCP Connections</label><input id="user-max_tcp_conns" className="form-input" type="number" min="0" value={form.max_tcp_conns} onChange={set('max_tcp_conns')} placeholder="Unlimited if empty"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-expiration_rfc3339">Expiration (RFC3339)</label><input id="user-expiration_rfc3339" className="form-input" value={form.expiration_rfc3339} onChange={set('expiration_rfc3339')} placeholder="2027-01-01T00:00:00Z"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-data_quota_bytes">Data Quota (bytes)</label><input id="user-data_quota_bytes" className="form-input" type="number" min="0" value={form.data_quota_bytes} onChange={set('data_quota_bytes')} placeholder="Unlimited if empty"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-rate_limit_up_bps">Upload rate limit (bps)</label><input id="user-rate_limit_up_bps" className="form-input" type="number" min="0" value={form.rate_limit_up_bps} onChange={set('rate_limit_up_bps')} placeholder="Unlimited if empty"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-rate_limit_down_bps">Download rate limit (bps)</label><input id="user-rate_limit_down_bps" className="form-input" type="number" min="0" value={form.rate_limit_down_bps} onChange={set('rate_limit_down_bps')} placeholder="Unlimited if empty"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-max_unique_ips">Max Unique IPs</label><input id="user-max_unique_ips" className="form-input" type="number" min="0" value={form.max_unique_ips} onChange={set('max_unique_ips')} placeholder="Unlimited if empty"/></div>
     {!user&&<label style={{display:'flex',alignItems:'center',gap:8,fontFamily:'var(--mono)',fontSize:12,color:'var(--text2)',marginBottom:14}}><input type="checkbox" checked={form.enabled} onChange={e=>setForm(f=>({...f,enabled:e.target.checked}))}/>Create enabled</label>}
     {user&&<div className="last-upd" style={{marginBottom:14,lineHeight:1.5}}><strong>Clear configured overrides:</strong> clear an optional field and Save to remove that per-user override. Secret remains unchanged when empty.</div>}
     <div className="modal-footer"><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={loading}>{loading?'Saving…':user?'Save':'Create'}</button></div>
@@ -433,7 +438,7 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
           <span>User: <span style={{color:'var(--accent)',fontFamily:'var(--mono)'}}>{u.username}</span></span>
           <div style={{display:'flex',gap:6}}>
             {loading&&<span style={{fontFamily:'var(--mono)',fontSize:11,color:'var(--text3)'}}>refreshing…</span>}
-            <button className="btn btn-ghost btn-sm" onClick={onClose}><Icon d={IC.close}/></button>
+            <button className="btn btn-ghost btn-sm" aria-label="Close user details" onClick={onClose}><Icon d={IC.close}/></button>
           </div>
         </div>
         <ErrBox msg={err}/>
@@ -479,7 +484,7 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
                 <div style={{fontSize:10,color:'var(--text3)',fontFamily:'var(--mono)',marginBottom:4,textTransform:'uppercase',letterSpacing:'.06em'}}>{m}</div>
                 <div className="tag-list">
                   {u.links[m].map(l=>(
-                    <a key={l} href={l} className="link-chip" title={l}><Icon d={IC.link} size={10}/>{l.slice(0,58)+'…'}<CopyBtn text={l}/></a>
+                    <span key={l}><a href={l} className="link-chip" title={l}><Icon d={IC.link} size={10}/>{l.slice(0,58)+'…'}</a><CopyBtn text={l}/></span>
                   ))}
                 </div>
               </div>
@@ -543,7 +548,7 @@ function StatsPage() {
   const tabs = [{id:'summary',l:'Summary'},{id:'zero',l:'Zero/All'},{id:'upstreams',l:'Upstreams'},{id:'dcs',l:'DCs'},{id:'mewriters',l:'ME Writers'},{id:'minimal',l:'Minimal All'}];
   return (
     <div>
-      <div className="page-hdr"><div className="page-title"><Icon d={IC.stats} size={20}/>Statistics</div></div>
+      <div className="page-hdr"><h1 className="page-title"><Icon d={IC.stats} size={20}/>Statistics</h1></div>
       <div className="tabs">{tabs.map(t=><div key={t.id} className={`tab ${tab===t.id?'active':''}`} onClick={()=>setTab(t.id)}>{t.l}</div>)}</div>
       {tab==='summary'  &&<StatsSummary/>}
       {tab==='zero'     &&<StatsZero/>}
@@ -702,7 +707,7 @@ function RuntimePage(){
   const [tab,setTab]=useState('gates');
   const tabs=[{id:'gates',l:'Gates'},{id:'init',l:'Initialization'},{id:'mepool',l:'ME Pool'},{id:'meq',l:'ME Quality'},{id:'upq',l:'Upstream Quality'},{id:'nat',l:'NAT/STUN'},{id:'selftest',l:'ME Selftest'}];
   return <div>
-    <div className="page-hdr"><div className="page-title"><Icon d={IC.runtime} size={20}/>Runtime</div></div>
+    <div className="page-hdr"><h1 className="page-title"><Icon d={IC.runtime} size={20}/>Runtime</h1></div>
     <div className="tabs">{tabs.map(t=><div key={t.id} className={`tab ${tab===t.id?'active':''}`} onClick={()=>setTab(t.id)}>{t.l}</div>)}</div>
     {tab==='gates'   &&<RuntimeGates/>}
     {tab==='init'    &&<RuntimeInit/>}
@@ -894,7 +899,7 @@ function RuntimeSelftest(){
 function EdgePage(){
   const [tab,setTab]=useState('connections');
   return <div>
-    <div className="page-hdr"><div className="page-title"><Icon d={IC.edge} size={20}/>Runtime Edge</div></div>
+    <div className="page-hdr"><h1 className="page-title"><Icon d={IC.edge} size={20}/>Runtime Edge</h1></div>
     <div className="tabs">
       <div className={`tab ${tab==='connections'?'active':''}`} onClick={()=>setTab('connections')}>Connections</div>
       <div className={`tab ${tab==='events'?'active':''}`} onClick={()=>setTab('events')}>Events</div>
@@ -1063,7 +1068,7 @@ function SecurityPage(){
   const posture  =useApi('/security/posture');
   const whitelist=useApi('/security/whitelist');
   return <div>
-    <div className="page-hdr"><div className="page-title"><Icon d={IC.security} size={20}/>Security</div>
+    <div className="page-hdr"><h1 className="page-title"><Icon d={IC.security} size={20}/>Security</h1>
       <div className="page-actions"><button className="btn btn-ghost btn-sm" onClick={()=>{posture.reload();whitelist.reload();}}><Icon d={IC.refresh}/></button></div>
     </div>
     <ErrBox msg={posture.err||whitelist.err}/>
@@ -1088,7 +1093,7 @@ function LimitsPage(){
     </div></div>
   );
   return <div>
-    <div className="page-hdr"><div className="page-title"><Icon d={IC.limits} size={20}/>Effective Limits</div>
+    <div className="page-hdr"><h1 className="page-title"><Icon d={IC.limits} size={20}/>Effective Limits</h1>
       <div className="page-actions"><button className="btn btn-ghost btn-sm" onClick={reload} disabled={loading}><Icon d={IC.refresh}/></button></div>
     </div>
     <RefreshBar loading={loading} onRefresh={reload} lastTs={lastTs}/>
@@ -1707,8 +1712,8 @@ function TelemtConfigPage(){
       await loadConfig();
     }catch(e){
       if(e.code==='revision_conflict'){
-        setErr('Config revision conflict: the file changed since this snapshot. Snapshot refreshed; review and reapply your patch.');
         await loadConfig();
+        setErr('Config revision conflict. Check the latest snapshot before reapplying your patch.');
       }else setErr(e.message);
     }finally{setBusy(null);}
   };
@@ -1731,7 +1736,7 @@ function TelemtConfigPage(){
     if(!confirm('Reload Telemt runtime with a 30 second drain and rollback on activation failure?')) return;
     setBusy('reload'); setErr(null); setMsg(null); setReloadStatus(null);
     try{
-      const r=await api('/system/reload','POST',{mode:'drain',timeout_secs:30,failure_policy:'rollback'});
+      const r=await api('/system/reload','POST',{mode:'drain',timeout_secs:30,failure_policy:'rollback'},revision);
       const accepted=r.data||{};
       setReloadStatus(accepted);
       const reloadId=accepted.reload_id;
@@ -1751,23 +1756,23 @@ function TelemtConfigPage(){
 
   return <div>
     <div className="page-hdr">
-      <div className="page-title"><Icon d={IC.runtime} size={20}/>Configuration</div>
+      <h1 className="page-title"><Icon d={IC.runtime} size={20}/>Configuration</h1>
       <div className="page-actions">
         <button className="btn btn-ghost btn-sm" onClick={loadConfig} disabled={!!busy}><Icon d={IC.refresh}/>Refresh snapshot</button>
-        <button className="btn btn-danger btn-sm" onClick={reloadRuntime} disabled={!!busy}>Drain + reload</button>
+        <button className="btn btn-danger btn-sm" onClick={reloadRuntime} disabled={!!busy||!revision}>Drain + reload</button>
       </div>
     </div>
     <ErrBox msg={err}/>
     {msg&&<div className="badge badge-ok" style={{marginBottom:12}}>{msg}</div>}
     <div className="card">
       <div className="card-title" style={{justifyContent:'space-between'}}><span>Editable desired configuration</span><span className="mono" style={{fontSize:10,color:'var(--text3)'}}>revision {revision||'unavailable'}</span></div>
-      <div style={{fontSize:12,color:'var(--text3)',marginBottom:10}}>Snapshot contains only sections Telemt permits through the config API. access.*, network and server.api remain intentionally unavailable.</div>
-      <textarea className="form-input" readOnly rows="16" value={config?JSON.stringify(config,null,2):'Loading…'} style={{resize:'vertical',lineHeight:1.45}}/>
+      <div style={{fontSize:12,color:'var(--text3)',marginBottom:10}}>Only editable fields exposed by this Telemt version are shown. Some network and server.api settings are restricted.</div>
+      <textarea aria-label="Desired configuration" className="form-input" readOnly rows="16" value={config?JSON.stringify(config,null,2):'Loading…'} style={{resize:'vertical',lineHeight:1.45}}/>
     </div>
     <div className="card">
       <div className="card-title">Sparse JSON patch</div>
       <div style={{fontSize:12,color:'var(--text3)',marginBottom:10}}>Nested objects merge field-by-field. Arrays replace the previous array wholesale. The patch is guarded by the revision shown above.</div>
-      <textarea className="form-input" rows="12" value={patchText} onChange={e=>setPatchText(e.target.value)} spellCheck="false" style={{resize:'vertical',lineHeight:1.45}}/>
+      <textarea aria-label="Sparse JSON patch" className="form-input" rows="12" value={patchText} onChange={e=>setPatchText(e.target.value)} spellCheck="false" style={{resize:'vertical',lineHeight:1.45}}/>
       <div style={{display:'flex',gap:8,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
         <button className="btn btn-primary" onClick={applyPatch} disabled={!!busy||!revision}>{busy==='patch'?'Applying…':'Apply patch'}</button>
         {patchResult?.changed?.length>0&&<span className="last-upd">changed: {patchResult.changed.join(', ')}</span>}
@@ -2331,38 +2336,38 @@ function App() {
   return (
     <div className="layout">
       {/* Topbar */}
-      <div className="topbar">
+      <header className="topbar">
         <div className="topbar-brand"><div className="brand">telemt<span>ctl</span></div></div>
         <div className="topbar-right">
           <div className="topbar-status"><div className="topbar-status-dot"/>Live</div>
           <div className="topbar-user"><Icon d={IC.user} size={13}/>{username}</div>
           <button className="logout-btn" onClick={logout}><Icon d={IC.logout} size={12}/>Sign out</button>
         </div>
-      </div>
+      </header>
 
       {/* Sidebar */}
-      <div className="sidebar">
+      <nav className="sidebar" aria-label="Main">
         {NAV.map(item => {
           const showSec = item.section && item.section !== lastSection;
           if (item.section) lastSection = item.section;
           return (
             <React.Fragment key={item.id}>
               {showSec && <div className="nav-section">{item.section}</div>}
-              <div className={`nav-item ${page===item.id?'active':''}`} onClick={()=>setPage(item.id)}>
+              <button type="button" aria-current={page===item.id?"page":undefined} className={`nav-item ${page===item.id?'active':''}`} onClick={()=>setPage(item.id)}>
                 <Icon d={item.icon}/>{item.l}
-              </div>
+              </button>
             </React.Fragment>
           );
         })}
         <div style={{flex:1}}/>
         <div style={{padding:'12px 16px',fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',borderTop:'1px solid var(--border)',lineHeight:1.9}}>
           <div>Telemt Control Panel</div>
-          <div style={{color:'var(--border2)'}}>API v1 · session auth</div>
+          <div style={{color:'var(--text3)'}}>API v1 · session auth</div>
         </div>
-      </div>
+      </nav>
 
       {/* Main */}
-      <div className="main">
+      <main className="main">
         {page==='dashboard'&&<DashboardPage/>}
         {page==='users'    &&<UsersPage/>}
         {page==='analytics'&&<AnalyticsPage/>}
@@ -2374,7 +2379,7 @@ function App() {
         {page==='limits'   &&<LimitsPage/>}
         {page==='config'   &&<TelemtConfigPage/>}
         {page==='panelsec' &&<PanelSecurityPage/>}
-      </div>
+      </main>
     </div>
   );
 }

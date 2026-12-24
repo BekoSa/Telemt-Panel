@@ -91,6 +91,7 @@ CI выполняет frontend build и весь Node.js test suite перед D
 | `GEOIP_API_URL` | — | Опциональный custom HTTPS batch endpoint; default: `https://ip-api.io/api/v1/ip/batch` |
 | `GEOIP_API_KEY` | — | Опциональный ключ GeoIP-провайдера (`api_key` для ip-api.io, `key` для legacy-compatible custom endpoint) |
 | `PORT` | — | Порт панели (default: `3000`) |
+| `PANEL_BIND_HOST` | — | Адрес прослушивания. По умолчанию `0.0.0.0`, для локальной работы на Mac используйте `127.0.0.1` |
 | `COOKIE_SECURE` | — | `true` только при HTTPS |
 | `TRUST_PROXY` | — | `true` за nginx/caddy |
 | `SESSION_MAX_AGE_HOURS` | — | Время жизни сессии (default: `8`) |

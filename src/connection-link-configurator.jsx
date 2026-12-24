@@ -107,13 +107,16 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.username]);
 
+  const target = vhosts[telemt.vhostIndex];
+  const previewOnly = Boolean(target?.hosts || target?.host?.includes('*'));
+  const basePath = webMode ? target?.base_path || '' : '';
   const generated = useMemo(() => {
     try {
-      return { value: buildConnectionLink({ kind, host, port: webMode ? 443 : port, secret }), error: null };
+      return { value: buildConnectionLink({ kind, host, port: webMode ? 443 : port, secret, basePath }), error: null };
     } catch (e) {
       return { value: '', error: e.message };
     }
-  }, [kind, host, port, secret, webMode]);
+  }, [kind, host, port, secret, webMode, basePath]);
 
   const applyTemplate = (id) => {
     const template = templates.find(t => t.id === id);
@@ -152,6 +155,9 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
         }
       }
     }
+    if (!webMode && nextKind.startsWith('web-') && target) {
+      setHost(target.host || target.hosts?.[0] || '');
+    }
     setKind(nextKind);
   };
 
@@ -169,7 +175,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
   const copy = async () => {
     if (!generated.value) return;
     try {
-      await navigator.clipboard?.writeText(generated.value);
+      await navigator.clipboard.writeText(generated.value);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -252,16 +258,16 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
       </div>
 
       <div className="form-row">
-        <label className="form-label">Base link</label>
-        <select className="form-input" value={sourceId} onChange={e=>applyTemplate(e.target.value)} disabled={!templates.length}>
+        <label className="form-label" htmlFor="link-source">Base link</label>
+        <select id="link-source" className="form-input" value={sourceId} onChange={e=>applyTemplate(e.target.value)} disabled={!templates.length}>
           {!templates.length && <option value="">Manual (no generated user links available)</option>}
           {templates.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
         </select>
       </div>
 
       <div className="form-row">
-        <label className="form-label">Output type</label>
-        <select className="form-input" value={kind} onChange={e=>changeKind(e.target.value)}>
+        <label className="form-label" htmlFor="link-kind">Output type</label>
+        <select id="link-kind" className="form-input" value={kind} onChange={e=>changeKind(e.target.value)}>
           <option value="classic">Classic</option>
           <option value="secure">Secure (dd)</option>
           {hasTls && <option value="tls">TLS / FakeTLS (ee)</option>}
@@ -272,24 +278,24 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
 
       <div style={{display:'grid',gridTemplateColumns:'minmax(0,2fr) minmax(130px,1fr)',gap:10}}>
         <div className="form-row">
-          <label className="form-label">Host / IP</label>
-          <input className="form-input mono" value={host} onChange={e=>setHost(e.target.value)} placeholder="proxy.example.com or 203.0.113.7" spellCheck={false}/>
+          <label className="form-label" htmlFor="link-host">{webMode?'WEB hostname':'Host / IP'}</label>
+          <input id="link-host" className="form-input mono" value={host} onChange={e=>setHost(e.target.value)} placeholder="proxy.example.com or 203.0.113.7" spellCheck={false}/>
         </div>
         <div className="form-row">
-          <label className="form-label">Public port</label>
-          <input className="form-input mono" value={webMode?'443 fixed':port} onChange={e=>setPort(e.target.value)} disabled={webMode} inputMode="numeric"/>
+          <label className="form-label" htmlFor="link-port">Public port</label>
+          <input id="link-port" className="form-input mono" value={webMode?'443 fixed':port} onChange={e=>setPort(e.target.value)} disabled={webMode} inputMode="numeric"/>
         </div>
       </div>
 
       <div className="form-row">
-        <label className="form-label">{kind==='tls'?'Encoded TLS secret':'Secret (32 hex)'}</label>
-        <input className="form-input mono" value={secret} onChange={e=>setSecret(e.target.value.trim())} autoComplete="off" spellCheck={false}/>
+        <label className="form-label" htmlFor="link-secret">{kind==='tls'?'Encoded TLS secret':'Secret (32 hex)'}</label>
+        <input id="link-secret" className="form-input mono" value={secret} onChange={e=>setSecret(e.target.value.trim())} autoComplete="off" spellCheck={false}/>
         {webMode && <div style={{fontSize:10,color:'var(--text3)',marginTop:5}}>WEB uses HTTPS on port 443; Telegram Desktop omits the port from tg://webproxy links. FakeTLS ee secrets are not valid for WEB. A working WEB link also requires a matching Telemt WEB profile for this user on the target host.</div>}
       </div>
 
       <div className="form-row">
-        <label className="form-label">Generated link</label>
-        <textarea className="form-input mono" rows={3} readOnly value={generated.value} placeholder={generated.error || 'Complete the fields to generate a link'} style={{resize:'vertical',wordBreak:'break-all'}}/>
+        <label className="form-label" htmlFor="link-output">Generated link</label>
+        <textarea id="link-output" className="form-input mono" rows={3} readOnly value={generated.value} placeholder={generated.error || 'Complete the fields to generate a link'} style={{resize:'vertical',wordBreak:'break-all'}}/>
         {generated.error && <div style={{fontSize:10,color:'var(--err)',marginTop:5}}>{generated.error}</div>}
       </div>
 
@@ -303,23 +309,25 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
         <div style={{fontSize:10,textTransform:'uppercase',letterSpacing:'.06em',color:'var(--text3)',marginBottom:7}}>Telemt config persistence</div>
         <div style={{fontSize:11,color:'var(--text3)',lineHeight:1.5,marginBottom:8}}>
           {webMode
-            ? <>Telemt 3.5.7 exposes <code>web.vhosts</code> through <code>PATCH /v1/config</code>. Saving updates the selected existing vhost host and this user's <code>secret_mode</code>, while preserving its decoy and other profiles. The user secret is never changed here.</>
+            ? <>Telemt exposes <code>web.vhosts</code> through <code>PATCH /v1/config</code>. Saving updates the selected existing vhost host and this user's <code>secret_mode</code>, while preserving its decoy and other profiles. The user secret is never changed here.</>
             : <>Saves only <code>general.links.public_host</code> and <code>public_port</code> for Classic/Secure/TLS links. It never changes listener/bind addresses or the user secret.</>}
         </div>
         {webMode&&<div className="form-row" style={{marginBottom:8}}>
-          <label className="form-label">WEB vhost target</label>
-          <select className="form-input" value={telemt.vhostIndex??''} onChange={e=>{
+          <label className="form-label" htmlFor="link-target">WEB vhost target</label>
+          <select id="link-target" className="form-input" value={telemt.vhostIndex??''} onChange={e=>{
             const index=Number(e.target.value);
             setTelemt(s=>({...s,vhostIndex:index}));
-            if(vhosts[index]?.host) setHost(vhosts[index].host);
+            setHost(vhosts[index]?.host || vhosts[index]?.hosts?.[0] || '');
           }} disabled={!vhosts.length}>
             {!vhosts.length&&<option value="">No configured WEB vhosts</option>}
-            {vhosts.map((v,i)=><option key={`${v.host||'vhost'}-${i}`} value={i}>{v.host||`vhost #${i+1}`}</option>)}
+            {vhosts.map((v,i)=><option key={`${v.host||'vhost'}-${i}`} value={i}>{v.host||v.hosts?.join(', ')||`vhost #${i+1}`}</option>)}
           </select>
+          {basePath && <div>WEB base path: <code>{basePath}</code></div>}
+          {previewOnly && <div role="status">Preview only. Enter a concrete hostname. Edit grouped or wildcard selectors in Configuration.</div>}
           {!vhosts.length&&<div style={{fontSize:10,color:'var(--warn)',marginTop:5}}>A WEB vhost cannot be safely invented here because decoy/proxy policy is required. Create the vhost in Configuration first, then return here to bind this user/profile.</div>}
         </div>}
         <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap'}}>
-          <button className="btn btn-primary btn-sm" onClick={saveToTelemt} disabled={saveDisabled}>
+          <button className="btn btn-primary btn-sm" onClick={saveToTelemt} disabled={saveDisabled || (webMode && previewOnly)}>
             {saving?'Saving…':webMode?'Save WEB host/profile to Telemt':'Save public host/port to Telemt'}
           </button>
           {telemt.loading && <span className="last-upd">checking config…</span>}

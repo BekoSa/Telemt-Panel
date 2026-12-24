@@ -14,6 +14,29 @@ function validateHost(value) {
   return host;
 }
 
+function validateWebHost(value) {
+  const host = validateHost(value).toLowerCase();
+  const labels = host.split('.');
+  if (labels.length < 2 || /^(?:[0-9]+|0x[0-9a-f]+)$/.test(labels.at(-1)) ||
+      labels.some(label => label.length > 63 || label.startsWith('-') || label.endsWith('-') || !/^[a-z0-9-]+$/.test(label))) {
+    throw new Error('WEB requires a fully qualified hostname without a port');
+  }
+  return host;
+}
+
+function checkBasePath(path) {
+  if (path.length > 128 || path.split('/').some(part => !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(part))) {
+    throw new Error('Invalid WEB base_path');
+  }
+}
+
+// Telemt format_web_proxy_link uses a marked, unpadded base64url secret only with a path.
+function markedSecret(raw, dd) {
+  const bytes = (dd ? '70dd' : '70') + raw;
+  return btoa(String.fromCharCode(...bytes.match(/../g).map(pair => parseInt(pair,16))))
+    .replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+}
+
 function validatePort(value) {
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -43,9 +66,24 @@ function parseConnectionLink(link) {
   if (parsed.protocol !== 'tg:' || !['proxy', 'webproxy'].includes(parsed.hostname)) {
     throw new Error('Connection link must use tg://proxy or tg://webproxy');
   }
-  const host = validateHost(parsed.searchParams.get('server'));
-  const secret = classifySecret(parsed.searchParams.get('secret'));
   const isWeb = parsed.hostname === 'webproxy';
+  const server = parsed.searchParams.get('server') || '';
+  const raw = parsed.searchParams.get('secret');
+  if (isWeb && server.includes('/')) {
+    const [name, ...parts] = server.split('/');
+    const basePath = parts.join('/');
+    checkBasePath(basePath);
+    if (!/^[a-zA-Z0-9_-]{23,24}$/.test(raw)) throw new Error('Invalid WEB path secret');
+    const bytes = atob(raw.replaceAll('-','+').replaceAll('_','/'));
+    const dd = bytes.length === 18;
+    const baseSecret = Array.from(bytes.slice(-16), c => c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+    if (markedSecret(baseSecret,dd) !== raw) throw new Error('Invalid WEB path secret');
+    return {scheme:'webproxy', host:validateWebHost(name), port:443, basePath,
+      rawSecret:raw, baseSecret, secretMode:dd?'dd':'plain'};
+  }
+  const host = isWeb ? validateWebHost(server) : validateHost(server);
+  const secret = classifySecret(raw);
+  if (isWeb && secret.secretMode === 'ee') throw new Error('Invalid WEB secret');
   const port = isWeb ? 443 : validatePort(parsed.searchParams.get('port'));
   return {
     scheme: isWeb ? 'webproxy' : 'proxy',
@@ -55,8 +93,9 @@ function parseConnectionLink(link) {
   };
 }
 
-function buildConnectionLink({ kind, host, port, secret }) {
-  const safeHost = validateHost(host);
+function buildConnectionLink({ kind, host, port, secret, basePath = '' }) {
+  const web = kind === 'web-plain' || kind === 'web-dd';
+  const safeHost = web ? validateWebHost(host) : validateHost(host);
   const encodedHost = encodeURIComponent(safeHost);
   const raw = String(secret ?? '').trim();
 
@@ -69,6 +108,11 @@ function buildConnectionLink({ kind, host, port, secret }) {
 
   if (!HEX32.test(raw)) throw new Error('Secret must be exactly 32 hex characters for this mode');
 
+  if (web && basePath) {
+    checkBasePath(basePath);
+    return 'tg://webproxy?server=' + encodeURIComponent(safeHost + '/' + basePath)
+      + '&secret=' + markedSecret(raw, kind === 'web-dd');
+  }
   if (kind === 'web-plain') return `tg://webproxy?server=${encodedHost}&secret=${raw}`;
   if (kind === 'web-dd') return `tg://webproxy?server=${encodedHost}&secret=dd${raw}`;
 
@@ -91,6 +135,7 @@ function buildGeneralLinksPatch(host, port) {
 
 module.exports = {
   validateHost,
+  validateWebHost,
   validatePort,
   classifySecret,
   normalizeBaseSecret,

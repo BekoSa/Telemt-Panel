@@ -421,6 +421,7 @@ app.post('/panel/geo', requireAuth, async (req, res) => {
 
 // ─── Telemt API Proxy ─────────────────────────────────────────────────────────
 app.use('/api', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   // Audit mutating Telemt API calls
   if (!['GET','HEAD'].includes(req.method)) {
     audit('telemt_api_' + req.method.toLowerCase(), req.session.username, req.ip, { path: req.path });
@@ -432,7 +433,9 @@ app.use('/api', requireAuth, async (req, res) => {
   if (TELEMT_TOKEN)            headers['Authorization'] = TELEMT_TOKEN;
   if (req.headers['if-match']) headers['If-Match']      = req.headers['if-match'];
 
-  const opts = { method: req.method, headers };
+  if (req.headers['if-runtime-match']) headers['If-Runtime-Match'] = req.headers['if-runtime-match'];
+
+  const opts = { method: req.method, headers, redirect: 'error' };
   if (['POST', 'PATCH', 'PUT'].includes(req.method) && req.body)
     opts.body = JSON.stringify(req.body);
 
