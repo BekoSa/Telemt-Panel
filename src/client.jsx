@@ -12,6 +12,9 @@ import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
 import '@fontsource/dm-sans/700.css';
+import {PrivateLink,UserDialog} from './privacy.jsx';
+import TelemtConfigPage from './configuration.jsx';
+import './control.css';
 import ConnectionLinkConfigurator from './connection-link-configurator.jsx';
 import userPolicy from './user-policy.cjs';
 import UserQuotaRuntime from './user-quota-runtime.jsx';
@@ -48,15 +51,21 @@ const IC = {
 const _csrf = { token: null };
 const CSRF_SAFE = new Set(['GET','HEAD','OPTIONS']);
 
-async function api(path, method='GET', body=null, ifMatch=null) {
+async function api(path, method='GET', body=null, ifMatch=null, runtimeMatch=null) {
   const headers = {'Content-Type':'application/json'};
+  if (runtimeMatch) headers['If-Runtime-Match'] = runtimeMatch;
   if (ifMatch) headers['If-Match'] = ifMatch;
   if (!CSRF_SAFE.has(method) && _csrf.token) headers['X-CSRF-Token'] = _csrf.token;
   const opts = {method, headers, credentials:'same-origin'};
   if (body) opts.body = JSON.stringify(body);
   const r = await fetch('/api/v1' + path, opts);
   if (r.status === 401) { window.__sessionExpired?.(); throw new Error('Session expired'); }
-  const json = await r.json();
+  const json = await r.json().catch(()=>({ok:false}));
+  if (!json?.ok && /^\/(config|access|capabilities|system\/reload|users)(\/|$)/.test(path)) {
+    const code=json?.error?.code;
+    const safeCode=typeof code==='string' && /^[a-z_]{1,60}$/.test(code)?code:'request_failed';
+    throw Object.assign(new Error('Telemt '+r.status+' · '+safeCode),{code:safeCode,status:r.status});
+  }
   if (!json.ok) {
     const err = new Error(json.error?.message || json.error?.code || 'Unknown error');
     err.code = json.error?.code || null;
@@ -77,7 +86,7 @@ async function panelFetch(path, method='GET', body=null) {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-const fmt_bytes  = b => !b&&b!==0?'—':b<1024?b+'B':b<1048576?(b/1024).toFixed(1)+'KB':b<1073741824?(b/1048576).toFixed(2)+'MB':(b/1073741824).toFixed(2)+'GB';
+const fmt_bytes  = b => !b&&b!==0?'—':b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KiB':b<1073741824?(b/1048576).toFixed(2)+' MiB':(b/1073741824).toFixed(2)+' GiB';
 const fmt_uptime = s => !s&&s!==0?'—':s>=3600?`${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`:`${Math.floor(s/60)}m ${Math.floor(s%60)}s`;
 const fmt_ts     = e => e ? new Date(e*1000).toLocaleString() : '—';
 const fmt_pct    = n => n==null?'—':n.toFixed(1)+'%';
@@ -98,7 +107,7 @@ function CovBar({pct}) {
 }
 function CopyBtn({text}) {
   const [ok,setOk] = useState(null);
-  return <button className="copy-btn" aria-label="Copy value" onClick={async e=>{
+  return <button className="copy-btn" aria-label={ok===false?'Copy failed':ok?'Copied':'Copy value'} onClick={async e=>{
     e.preventDefault();
     try { await navigator.clipboard.writeText(text); setOk(true); }
     catch { setOk(false); }
@@ -229,7 +238,7 @@ function DashboardPage() {
         </div>
         <div className="stat-card"><div className="stat-label">CONFIGURED USERS</div><div className="stat-value accent">{sum.data?sum.data.configured_users:'—'}</div></div>
         <div className="stat-card"><div className="stat-label">HANDSHAKE TIMEOUTS</div><div className="stat-value warn">{sum.data?sum.data.handshake_timeouts_total:'—'}</div></div>
-        <div className="stat-card">
+        <div className="stat-card startup">
           <div className="stat-label">STARTUP</div>
           <div className="stat-value" style={{fontSize:14,marginTop:4}}>
             {gates.data?<span style={{color:gates.data.startup_status==='ready'?'var(--accent)':'var(--warn)'}}>{gates.data.startup_status?.toUpperCase()}</span>:'—'}
@@ -310,7 +319,7 @@ function UsersPage() {
                   <td><span className="mono" style={{color:'var(--accent)'}}>{u.username}</span></td>
                   <td><span className="mono">{u.current_connections}</span></td>
                   <td><span className="mono">{fmt_bytes(u.total_octets)}</span></td>
-                  <td><span className="mono">{u.data_quota_bytes?fmt_bytes(u.data_quota_bytes):'∞'}</span></td>
+                  <td><span className="mono">{u.data_quota_bytes!=null?fmt_bytes(u.data_quota_bytes):'∞'}</span></td>
                   <td><span className="mono" style={{fontSize:11}}>{u.expiration_rfc3339?new Date(u.expiration_rfc3339).toLocaleDateString():'—'}</span></td>
                   <td><span className="mono">{u.active_unique_ips}</span></td>
                   <td style={{display:'flex',gap:4,flexWrap:'wrap'}}>
@@ -371,10 +380,10 @@ function UserModal({user,onClose,revision}) {
       onClose();
     }catch(e){setErr(e.message);}finally{setL(false);}
   };
-  return <div className="modal-overlay"><div className="modal">
+  return <UserDialog title={user?'Edit user':'Create user'} busy={loading} onClose={onClose}>
     <div className="modal-title">{user?'Edit: '+user.username:'Create User'}</div><ErrBox msg={err}/>
     {!user&&<div className="form-row"><label className="form-label" htmlFor="user-username">Username *</label><input id="user-username" className="form-input" value={form.username} onChange={set('username')} placeholder="[A-Za-z0-9_.-], 1..64 chars" autoFocus/></div>}
-    <div className="form-row"><label className="form-label" htmlFor="user-secret">Secret</label><input id="user-secret" className="form-input" value={form.secret} onChange={set('secret')} placeholder="32 hex chars (auto-generated if empty)" autoComplete="off"/></div>
+    <div className="form-row"><label className="form-label" htmlFor="user-secret">Secret</label><input type="password" id="user-secret" className="form-input" value={form.secret} onChange={set('secret')} placeholder="32 hex chars (auto-generated if empty)" autoComplete="off"/></div>
     <div className="form-row"><label className="form-label" htmlFor="user-user_ad_tag">Ad Tag</label><input id="user-user_ad_tag" className="form-input" value={form.user_ad_tag} onChange={set('user_ad_tag')} placeholder="32 hex chars (optional)"/></div>
     <div className="form-row"><label className="form-label" htmlFor="user-max_tcp_conns">Max TCP Connections</label><input id="user-max_tcp_conns" className="form-input" type="number" min="0" value={form.max_tcp_conns} onChange={set('max_tcp_conns')} placeholder="Unlimited if empty"/></div>
     <div className="form-row"><label className="form-label" htmlFor="user-expiration_rfc3339">Expiration (RFC3339)</label><input id="user-expiration_rfc3339" className="form-input" value={form.expiration_rfc3339} onChange={set('expiration_rfc3339')} placeholder="2027-01-01T00:00:00Z"/></div>
@@ -384,8 +393,8 @@ function UserModal({user,onClose,revision}) {
     <div className="form-row"><label className="form-label" htmlFor="user-max_unique_ips">Max Unique IPs</label><input id="user-max_unique_ips" className="form-input" type="number" min="0" value={form.max_unique_ips} onChange={set('max_unique_ips')} placeholder="Unlimited if empty"/></div>
     {!user&&<label style={{display:'flex',alignItems:'center',gap:8,fontFamily:'var(--mono)',fontSize:12,color:'var(--text2)',marginBottom:14}}><input type="checkbox" checked={form.enabled} onChange={e=>setForm(f=>({...f,enabled:e.target.checked}))}/>Create enabled</label>}
     {user&&<div className="last-upd" style={{marginBottom:14,lineHeight:1.5}}><strong>Clear configured overrides:</strong> clear an optional field and Save to remove that per-user override. Secret remains unchanged when empty.</div>}
-    <div className="modal-footer"><button className="btn btn-ghost" onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={loading}>{loading?'Saving…':user?'Save':'Create'}</button></div>
-  </div></div>;
+    <div className="modal-footer"><button className="btn btn-ghost" disabled={loading} onClick={onClose}>Cancel</button><button className="btn btn-primary" onClick={submit} disabled={loading}>{loading?'Saving…':user?'Save':'Create'}</button></div>
+  </UserDialog>;
 }
 
 function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
@@ -393,6 +402,9 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
   const [loading,setL]   = useState(true);
   const [err,setErr]     = useState(null);
   const [busyAction,setBusyAction]=useState(null);
+  const [savingLink,setSavingLink]=useState(false);
+  const [linkVersion,setLinkVersion]=useState(0);
+  const locked=!!busyAction||savingLink;
   const [actionMsg,setActionMsg]=useState(null);
 
   // Fresh fetch from GET /v1/users/{username}
@@ -414,8 +426,15 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
     setBusyAction(action); setActionMsg(null);
     try{
       await api(path,'POST',{});
+      if(action==='rotate-secret'){
+        setUser(previous=>({...previous,links:{}}));
+        setLinkVersion(value=>value+1);
+      }
       const fresh=await api('/users/'+user.username);
-      if(fresh?.data) setUser(fresh.data);
+      if(fresh?.data) {
+        setUser(fresh.data);
+        if(action==='rotate-secret') setLinkVersion(value=>value+1);
+      }
       setActionMsg({ok:true,msg:successMessage});
     }catch(e){
       const unsupported=e.status===404||e.status===405||e.code==='not_found'||e.code==='method_not_allowed';
@@ -425,20 +444,19 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
     }finally{ setBusyAction(null); }
   };
 
-  const rotateSecret=()=>runUserAction('/users/'+user.username+'/rotate-secret','Secret rotated successfully');
+  const rotateSecret=()=>runUserAction('/users/'+user.username+'/rotate-secret','Secret rotated successfully','Rotate this secret and invalidate existing links?');
   const enableUser=()=>runUserAction('/users/'+user.username+'/enable','User enabled');
   const disableUser=()=>runUserAction('/users/'+user.username+'/disable','User disabled',`Disable ${user.username}? Active runtime sessions will be closed.`);
   const resetQuota=()=>runUserAction('/users/'+user.username+'/reset-quota','Quota reset',`Reset quota for ${user.username}?`);
 
   const u=user;
   return (
-    <div className="modal-overlay">
-      <div className="modal" style={{maxWidth:700}}>
+    <UserDialog wide title="User details" busy={locked} onClose={onClose}>
         <div className="modal-title" style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
           <span>User: <span style={{color:'var(--accent)',fontFamily:'var(--mono)'}}>{u.username}</span></span>
           <div style={{display:'flex',gap:6}}>
             {loading&&<span style={{fontFamily:'var(--mono)',fontSize:11,color:'var(--text3)'}}>refreshing…</span>}
-            <button className="btn btn-ghost btn-sm" aria-label="Close user details" onClick={onClose}><Icon d={IC.close}/></button>
+            <button className="btn btn-ghost btn-sm" disabled={locked} aria-label="Close user details" onClick={onClose}><Icon d={IC.close}/></button>
           </div>
         </div>
         <ErrBox msg={err}/>
@@ -451,7 +469,7 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
             ['upload limit',       u.rate_limit_up_bps!=null?u.rate_limit_up_bps+' bps':'∞'],
             ['download limit',     u.rate_limit_down_bps!=null?u.rate_limit_down_bps+' bps':'∞'],
             ['max TCP conns',      u.max_tcp_conns??'∞'],
-            ['max unique IPs',     u.max_unique_ips||'∞'],
+            ['max unique IPs',     u.max_unique_ips??'∞'],
             ['expires',            u.expiration_rfc3339||'never'],
             ['active unique IPs',  u.active_unique_ips],
             ['recent unique IPs',  u.recent_unique_ips],
@@ -476,26 +494,11 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
           </div>
         )}
 
-        {u.links&&(['classic','secure','tls'].some(m=>u.links[m]?.length>0))&&(
-          <div style={{marginBottom:14}}>
-            <div className="card-title">Connection Links</div>
-            {['classic','secure','tls'].map(m=>u.links[m]?.length>0&&(
-              <div key={m} style={{marginBottom:8}}>
-                <div style={{fontSize:10,color:'var(--text3)',fontFamily:'var(--mono)',marginBottom:4,textTransform:'uppercase',letterSpacing:'.06em'}}>{m}</div>
-                <div className="tag-list">
-                  {u.links[m].map(l=>(
-                    <span key={l}><a href={l} className="link-chip" title={l}><Icon d={IC.link} size={10}/>{l.slice(0,58)+'…'}</a><CopyBtn text={l}/></span>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-
+        {['classic','secure','tls'].map(mode=>Array.isArray(u.links?.[mode]) &&
+          u.links[mode].map((link,index)=><PrivateLink key={linkVersion+mode+index} value={link} label={mode+' #'+(index+1)}/>))}
         <UserQuotaRuntime user={u} apiFn={api}/>
 
-        <ConnectionLinkConfigurator
+        <ConnectionLinkConfigurator key={linkVersion} onSaving={setSavingLink} blocked={!!busyAction}
           user={u}
           apiFn={api}
           onSaved={async()=>{
@@ -509,15 +512,15 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
         {/* Telemt 3.5.7 user controls */}
         <div style={{borderTop:'1px solid var(--border)',paddingTop:14,marginTop:4}}>
           <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
-            <button className="btn btn-warn btn-sm" onClick={rotateSecret} disabled={!!busyAction}>
+            <button className="btn btn-warn btn-sm" onClick={rotateSecret} disabled={locked}>
               {busyAction==='rotate-secret'?'Rotating…':'⟳ Rotate Secret'}
             </button>
             {u.enabled===false ? (
-              <button className="btn btn-primary btn-sm" onClick={enableUser} disabled={!!busyAction}>Enable user</button>
+              <button className="btn btn-primary btn-sm" onClick={enableUser} disabled={locked}>Enable user</button>
             ) : (
-              <button className="btn btn-danger btn-sm" onClick={disableUser} disabled={!!busyAction}>Disable user</button>
+              <button className="btn btn-danger btn-sm" onClick={disableUser} disabled={locked}>Disable user</button>
             )}
-            <button className="btn btn-ghost btn-sm" onClick={resetQuota} disabled={!!busyAction}>Reset quota</button>
+            <button className="btn btn-ghost btn-sm" onClick={resetQuota} disabled={locked}>Reset quota</button>
           </div>
           <div style={{fontFamily:'var(--mono)',fontSize:11,color:'var(--text3)',marginTop:7}}>
             Disable closes active runtime sessions. Reset quota clears the persisted runtime quota counter.
@@ -534,11 +537,10 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
         </div>
 
         <div className="modal-footer">
-          <button className="btn btn-ghost" onClick={onClose}>Close</button>
-          <button className="btn btn-primary" onClick={()=>{onClose();onEdit(u);}}>Edit</button>
+          <button className="btn btn-ghost" disabled={locked} onClick={onClose}>Close</button>
+          <button className="btn btn-primary" disabled={locked} onClick={()=>{onClose();onEdit(u);}}>Edit</button>
         </div>
-      </div>
-    </div>
+    </UserDialog>
   );
 }
 
@@ -1677,123 +1679,6 @@ function uaShort(ua) {
 }
 
 // ─── Telemt Configuration ────────────────────────────────────────────────────
-function TelemtConfigPage(){
-  const [config,setConfig]=useState(null);
-  const [revision,setRevision]=useState(null);
-  const [patchText,setPatchText]=useState('{\n  \n}');
-  const [patchResult,setPatchResult]=useState(null);
-  const [reloadStatus,setReloadStatus]=useState(null);
-  const [busy,setBusy]=useState(null);
-  const [err,setErr]=useState(null);
-  const [msg,setMsg]=useState(null);
-
-  const loadConfig=useCallback(async()=>{
-    setErr(null);
-    try{
-      const r=await api('/config');
-      setConfig(r.data||{});
-      setRevision(r.revision||r.data?.revision||null);
-    }catch(e){setErr(e.message);}
-  },[]);
-  useEffect(()=>{loadConfig();},[loadConfig]);
-
-  const applyPatch=async()=>{
-    let patch;
-    try{
-      patch=JSON.parse(patchText);
-      if(!patch||Array.isArray(patch)||typeof patch!=='object'||Object.keys(patch).length===0) throw new Error('Patch must be a non-empty JSON object');
-    }catch(e){setErr('Invalid patch: '+e.message);return;}
-    if(!revision){setErr('Config revision is unavailable; refresh the snapshot first.');return;}
-    setBusy('patch'); setErr(null); setMsg(null); setPatchResult(null);
-    try{
-      const r=await api('/config','PATCH',patch,revision);
-      setPatchResult(r.data||null);
-      setMsg('Config patch persisted.');
-      await loadConfig();
-    }catch(e){
-      if(e.code==='revision_conflict'){
-        await loadConfig();
-        setErr('Config revision conflict. Check the latest snapshot before reapplying your patch.');
-      }else setErr(e.message);
-    }finally{setBusy(null);}
-  };
-
-  const pollReload=async(reloadId)=>{
-    for(let attempt=0;attempt<120;attempt++){
-      const r=await api('/system/reload/'+reloadId);
-      const status=r.data||{};
-      setReloadStatus(status);
-      if(status.state==='succeeded'||status.state==='rolled_back'||status.state==='failed'){
-        await loadConfig();
-        return status;
-      }
-      await new Promise(resolve=>setTimeout(resolve,1000));
-    }
-    throw new Error('Reload status polling timed out after 120 seconds');
-  };
-
-  const reloadRuntime=async()=>{
-    if(!confirm('Reload Telemt runtime with a 30 second drain and rollback on activation failure?')) return;
-    setBusy('reload'); setErr(null); setMsg(null); setReloadStatus(null);
-    try{
-      const r=await api('/system/reload','POST',{mode:'drain',timeout_secs:30,failure_policy:'rollback'},revision);
-      const accepted=r.data||{};
-      setReloadStatus(accepted);
-      const reloadId=accepted.reload_id;
-      if(reloadId==null) throw new Error('Telemt did not return reload_id');
-      const terminal=await pollReload(reloadId);
-      if(terminal?.state==='succeeded') setMsg('Runtime reload succeeded.');
-      else if(terminal?.state==='rolled_back') setErr('Runtime reload rolled back. '+(terminal.error||''));
-      else setErr('Runtime reload failed. '+(terminal?.error||''));
-    }catch(e){setErr(e.message);}
-    finally{setBusy(null);}
-  };
-
-  const deferred=[
-    ...(patchResult?.deferred_process_fields||[]),
-    ...(reloadStatus?.deferred_process_fields||[]),
-  ].filter((v,i,a)=>a.indexOf(v)===i);
-
-  return <div>
-    <div className="page-hdr">
-      <h1 className="page-title"><Icon d={IC.runtime} size={20}/>Configuration</h1>
-      <div className="page-actions">
-        <button className="btn btn-ghost btn-sm" onClick={loadConfig} disabled={!!busy}><Icon d={IC.refresh}/>Refresh snapshot</button>
-        <button className="btn btn-danger btn-sm" onClick={reloadRuntime} disabled={!!busy||!revision}>Drain + reload</button>
-      </div>
-    </div>
-    <ErrBox msg={err}/>
-    {msg&&<div className="badge badge-ok" style={{marginBottom:12}}>{msg}</div>}
-    <div className="card">
-      <div className="card-title" style={{justifyContent:'space-between'}}><span>Editable desired configuration</span><span className="mono" style={{fontSize:10,color:'var(--text3)'}}>revision {revision||'unavailable'}</span></div>
-      <div style={{fontSize:12,color:'var(--text3)',marginBottom:10}}>Only editable fields exposed by this Telemt version are shown. Some network and server.api settings are restricted.</div>
-      <textarea aria-label="Desired configuration" className="form-input" readOnly rows="16" value={config?JSON.stringify(config,null,2):'Loading…'} style={{resize:'vertical',lineHeight:1.45}}/>
-    </div>
-    <div className="card">
-      <div className="card-title">Sparse JSON patch</div>
-      <div style={{fontSize:12,color:'var(--text3)',marginBottom:10}}>Nested objects merge field-by-field. Arrays replace the previous array wholesale. The patch is guarded by the revision shown above.</div>
-      <textarea aria-label="Sparse JSON patch" className="form-input" rows="12" value={patchText} onChange={e=>setPatchText(e.target.value)} spellCheck="false" style={{resize:'vertical',lineHeight:1.45}}/>
-      <div style={{display:'flex',gap:8,marginTop:12,alignItems:'center',flexWrap:'wrap'}}>
-        <button className="btn btn-primary" onClick={applyPatch} disabled={!!busy||!revision}>{busy==='patch'?'Applying…':'Apply patch'}</button>
-        {patchResult?.changed?.length>0&&<span className="last-upd">changed: {patchResult.changed.join(', ')}</span>}
-        {patchResult?.runtime_reload_required&&<span className="badge badge-warn">runtime reload required</span>}
-        {patchResult?.process_restart_required&&<span className="badge badge-warn">process restart required</span>}
-      </div>
-    </div>
-    {reloadStatus&&<div className="card">
-      <div className="card-title">Reload operation</div>
-      <div className="data-grid">
-        {[['reload_id',reloadStatus.reload_id],['state',reloadStatus.state],['mode',reloadStatus.mode],['failure_policy',reloadStatus.failure_policy],['target_generation',reloadStatus.target_generation],['config_revision',reloadStatus.config_revision],['error',reloadStatus.error||'—']].map(([k,v])=><div className="data-row" key={k}><div className="data-key">{k}</div><div className="data-val">{String(v??'—')}</div></div>)}
-      </div>
-      {reloadStatus.warnings?.length>0&&<div className="badge badge-warn" style={{marginTop:10}}>warnings: {reloadStatus.warnings.join(' · ')}</div>}
-    </div>}
-    {deferred.length>0&&<div className="card">
-      <div className="card-title">Deferred until process restart</div>
-      <div className="tag-list">{deferred.map(x=><span className="tag" key={x}>{x}</span>)}</div>
-    </div>}
-  </div>;
-}
-
 // ─── Panel Security Page ──────────────────────────────────────────────────────
 function PanelSecurityPage() {
   const [tab, setTab] = useState('sessions');
@@ -2284,10 +2169,22 @@ const NAV = [
 ];
 
 function App() {
+  const navRef=useRef(null);
+  const [configBusy,setConfigBusy]=useState(false);
   const [authState, setAuthState] = useState('loading'); // loading | guest | authed
   const [username, setUsername]   = useState('');
   const [page, setPage]           = useState('dashboard');
   const [sessionToast, setToast]  = useState(false);
+
+  useEffect(()=>{
+    const nav=navRef.current;
+    if(!nav) return;
+    const update=()=>nav.classList.toggle('end',nav.scrollLeft+nav.clientWidth>=nav.scrollWidth-2);
+    const observer=new ResizeObserver(update);
+    observer.observe(nav);
+    nav.addEventListener('scroll',update);
+    return ()=>{observer.disconnect();nav.removeEventListener('scroll',update);};
+  },[authState]);
 
   // Check existing session on mount
   useEffect(() => {
@@ -2300,6 +2197,8 @@ function App() {
   // Handle session expiry from any API call
   useEffect(() => {
     window.__sessionExpired = () => {
+      _csrf.token=null;
+      setPage('dashboard');
       setAuthState('guest');
       setToast(true);
       setTimeout(() => setToast(false), 4000);
@@ -2308,7 +2207,14 @@ function App() {
   }, []);
 
   const logout = async () => {
-    await fetch('/auth/logout', {method:'POST', credentials:'same-origin'});
+    try {
+      const result=await panelFetch('/auth/logout','POST');
+      if(!result.ok) throw Error();
+    } catch {
+      if(_csrf.token) alert('Sign out was not confirmed. Refresh and retry.');
+      return;
+    }
+    _csrf.token=null;
     setAuthState('guest');
     setUsername('');
     setPage('dashboard');
@@ -2346,19 +2252,23 @@ function App() {
       </header>
 
       {/* Sidebar */}
-      <nav className="sidebar" aria-label="Main">
+      <nav ref={navRef} className="sidebar" aria-label="Main">
         {NAV.map(item => {
           const showSec = item.section && item.section !== lastSection;
           if (item.section) lastSection = item.section;
           return (
             <React.Fragment key={item.id}>
               {showSec && <div className="nav-section">{item.section}</div>}
-              <button type="button" aria-current={page===item.id?"page":undefined} className={`nav-item ${page===item.id?'active':''}`} onClick={()=>setPage(item.id)}>
+              <button type="button" disabled={configBusy} aria-current={page===item.id?"page":undefined} className={`nav-item ${page===item.id?'active':''}`} onClick={()=>setPage(item.id)}>
                 <Icon d={item.icon}/>{item.l}
               </button>
             </React.Fragment>
           );
         })}
+        <button className="nav-scroll" aria-label="Scroll navigation" onClick={e=>{
+          const nav=e.currentTarget.parentElement;
+          nav.scrollBy({left:nav.classList.contains('end')?-nav.scrollWidth:nav.clientWidth*0.7});
+        }}/>
         <div style={{flex:1}}/>
         <div style={{padding:'12px 16px',fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',borderTop:'1px solid var(--border)',lineHeight:1.9}}>
           <div>Telemt Control Panel</div>
@@ -2377,7 +2287,7 @@ function App() {
         {page==='edge'     &&<EdgePage/>}
         {page==='security' &&<SecurityPage/>}
         {page==='limits'   &&<LimitsPage/>}
-        {page==='config'   &&<TelemtConfigPage/>}
+        {page==='config'   &&<TelemtConfigPage api={api} onBusy={setConfigBusy}/>}
         {page==='panelsec' &&<PanelSecurityPage/>}
       </main>
     </div>

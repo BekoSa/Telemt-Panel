@@ -1,4 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
+import {useReveal} from './privacy.jsx';
+import control from './control.cjs';
 import linkTools from './link-configurator.cjs';
 import webTools from './web-runtime-tools.cjs';
 import './user-ui.css';
@@ -22,7 +24,9 @@ const MODE_LABELS = {
 function collectTemplates(user) {
   const out = [];
   for (const mode of ['classic', 'secure', 'tls']) {
-    for (const [index, link] of (user?.links?.[mode] || []).entries()) {
+    if(!Array.isArray(user?.links?.[mode])) continue;
+    for (const [index, link] of user.links[mode].entries()) {
+      try { parseConnectionLink(link); } catch { continue; }
       out.push({ id: `${mode}:${index}`, mode, link, label: `${MODE_LABELS[mode]} #${index + 1}` });
     }
   }
@@ -48,7 +52,7 @@ function initialDraft(user) {
   }
 }
 
-export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
+export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSaving, blocked }) {
   const initial = useMemo(() => initialDraft(user), [user]);
   const templates = initial.templates;
   const hasTls = templates.some(t => t.mode === 'tls');
@@ -57,6 +61,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
   const [host, setHost] = useState(initial.host);
   const [port, setPort] = useState(initial.port);
   const [secret, setSecret] = useState(initial.secret);
+  const [shown,reveal]=useReveal();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -77,16 +82,17 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
   const loadTelemtState = async () => {
     setTelemt(s => ({...s, loading: true, error: null}));
     try {
-      const [config, health] = await Promise.all([
+      const [config, health, discovery] = await Promise.all([
         apiFn('/config'),
         apiFn('/health').catch(() => null),
+        apiFn('/capabilities').catch(e=>e.status===404?null:{data:null}),
       ]);
       const links = config?.data?.general?.links || {};
       const loadedVhosts = Array.isArray(config?.data?.web?.vhosts) ? config.data.web.vhosts : [];
       const matchedVhost = loadedVhosts.findIndex(v => v?.host === (initial.host || host));
       setTelemt({
         loading: false,
-        readOnly: health?.data?.read_only === true,
+        readOnly: health?.data?.read_only !== false || (discovery!==null && !control.allowed(discovery.data,'config_patch')),
         revision: config?.revision || null,
         publicHost: links.public_host || '',
         publicPort: links.public_port ?? null,
@@ -97,7 +103,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
       setHost(value => value || links.public_host || loadedVhosts[0]?.host || '');
       setPort(value => value || String(links.public_port || 443));
     } catch (e) {
-      setTelemt(s => ({...s, loading: false, error: e.message || 'Config API unavailable'}));
+      setTelemt(s => ({...s, loading: false, readOnly:true, error: e.message || 'Config API unavailable'}));
     }
   };
 
@@ -111,12 +117,13 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
   const previewOnly = Boolean(target?.hosts || target?.host?.includes('*'));
   const basePath = webMode ? target?.base_path || '' : '';
   const generated = useMemo(() => {
+    if(webMode && telemt.loading) return {value:'',error:'Checking WEB path…'};
     try {
       return { value: buildConnectionLink({ kind, host, port: webMode ? 443 : port, secret, basePath }), error: null };
     } catch (e) {
       return { value: '', error: e.message };
     }
-  }, [kind, host, port, secret, webMode, basePath]);
+  }, [kind, host, port, secret, webMode, basePath, telemt.loading]);
 
   const applyTemplate = (id) => {
     const template = templates.find(t => t.id === id);
@@ -176,7 +183,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
     if (!generated.value) return;
     try {
       await navigator.clipboard.writeText(generated.value);
-      setCopied(true);
+      setCopied(true);reveal(false);
       setTimeout(() => setCopied(false), 1500);
     } catch {
       setMessage({ok: false, text: 'Clipboard access failed'});
@@ -189,7 +196,8 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
   };
 
   const saveToTelemt = async () => {
-    setSaving(true);
+    if(saving||blocked) return;
+    setSaving(true);onSaving(true);
     setMessage(null);
     try {
       let configSnapshot = telemt.config || {};
@@ -213,6 +221,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
         patch = buildGeneralLinksPatch(host, port);
         successText = 'Saved to Telemt general.links. User links refreshed.';
       }
+      if(!writeRevision) throw Error('Refresh configuration before saving');
       const saved = await apiFn('/config', 'PATCH', patch, writeRevision);
       const nextConfig = webMode
         ? {...configSnapshot, web:{...(configSnapshot.web || {}), vhosts:patch.web.vhosts}}
@@ -237,9 +246,9 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
             ? 'Connected Telemt does not allow this config field to be edited through the Control API.'
             : e.message;
       setMessage({ok: false, text});
-      if (code === 'read_only') setTelemt(s => ({...s, readOnly: true}));
+      if (code === 'read_only' || code === 'revision_conflict') setTelemt(s => ({...s, readOnly: true}));
     } finally {
-      setSaving(false);
+      setSaving(false);onSaving(false);
     }
   };
 
@@ -276,7 +285,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
         </select>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'minmax(0,2fr) minmax(130px,1fr)',gap:10}}>
+      <div className="link-endpoint">
         <div className="form-row">
           <label className="form-label" htmlFor="link-host">{webMode?'WEB hostname':'Host / IP'}</label>
           <input id="link-host" className="form-input mono" value={host} onChange={e=>setHost(e.target.value)} placeholder="proxy.example.com or 203.0.113.7" spellCheck={false}/>
@@ -289,17 +298,18 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
 
       <div className="form-row">
         <label className="form-label" htmlFor="link-secret">{kind==='tls'?'Encoded TLS secret':'Secret (32 hex)'}</label>
-        <input id="link-secret" className="form-input mono" value={secret} onChange={e=>setSecret(e.target.value.trim())} autoComplete="off" spellCheck={false}/>
-        {webMode && <div style={{fontSize:10,color:'var(--text3)',marginTop:5}}>WEB uses HTTPS on port 443; Telegram Desktop omits the port from tg://webproxy links. FakeTLS ee secrets are not valid for WEB. A working WEB link also requires a matching Telemt WEB profile for this user on the target host.</div>}
+        <input id="link-secret" className="form-input mono" readOnly={!shown} value={shown?secret:secret?"••••••••":""} placeholder="Reveal to edit" onChange={e=>setSecret(e.target.value.trim())} autoComplete="off" spellCheck={false}/>
+        {webMode && <div style={{fontSize:10,color:'var(--text3)',marginTop:5}}>WEB uses HTTPS on port 443; Telegram Desktop omits the port from WEB links. FakeTLS ee secrets are not valid for WEB. A working WEB link also requires a matching Telemt WEB profile for this user on the target host.</div>}
       </div>
 
       <div className="form-row">
         <label className="form-label" htmlFor="link-output">Generated link</label>
-        <textarea id="link-output" className="form-input mono" rows={3} readOnly value={generated.value} placeholder={generated.error || 'Complete the fields to generate a link'} style={{resize:'vertical',wordBreak:'break-all'}}/>
+        <textarea id="link-output" className="form-input mono" rows={3} readOnly value={shown?generated.value:generated.value?"Link hidden":""} placeholder={generated.error || 'Complete the fields to generate a link'} style={{resize:'vertical',wordBreak:'break-all'}}/>
         {generated.error && <div style={{fontSize:10,color:'var(--err)',marginTop:5}}>{generated.error}</div>}
       </div>
 
       <div style={{display:'flex',gap:7,flexWrap:'wrap',marginBottom:12}}>
+        <button className="btn btn-ghost" aria-pressed={shown} onClick={()=>reveal(!shown)}>{shown?'Hide':'Reveal'} secret and link</button>
         <button className="btn btn-primary btn-sm" onClick={copy} disabled={!generated.value}>{copied?'✓ Copied':'Copy link'}</button>
         <button className="btn btn-ghost btn-sm" onClick={applyLocal} disabled={!generated.value}>Apply locally</button>
         <button className="btn btn-ghost btn-sm" onClick={reset}>Reset from Telemt</button>
@@ -327,12 +337,12 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved }) {
           {!vhosts.length&&<div style={{fontSize:10,color:'var(--warn)',marginTop:5}}>A WEB vhost cannot be safely invented here because decoy/proxy policy is required. Create the vhost in Configuration first, then return here to bind this user/profile.</div>}
         </div>}
         <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap'}}>
-          <button className="btn btn-primary btn-sm" onClick={saveToTelemt} disabled={saveDisabled || (webMode && previewOnly)}>
+          <button className="btn btn-primary btn-sm" onClick={saveToTelemt} disabled={blocked || saveDisabled || (webMode && previewOnly)}>
             {saving?'Saving…':webMode?'Save WEB host/profile to Telemt':'Save public host/port to Telemt'}
           </button>
           {telemt.loading && <span className="last-upd">checking config…</span>}
-          {!telemt.loading && telemt.readOnly && <span className="badge badge-warn">Control API read-only</span>}
-          {webMode && !webTargetMissing && !webRevisionMissing && <span className="badge badge-info">WEB config editable</span>}
+          {!telemt.loading && telemt.readOnly && <span className="badge badge-warn">Config writes unavailable</span>}
+          {webMode && !previewOnly && !telemt.readOnly && !webTargetMissing && !webRevisionMissing && <span className="badge badge-info">WEB config editable</span>}
           {webRevisionMissing && <span className="badge badge-warn">config revision unavailable</span>}
           {telemt.error && <span style={{fontSize:10,color:'var(--warn)'}}>{telemt.error}</span>}
         </div>

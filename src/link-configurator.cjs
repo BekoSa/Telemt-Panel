@@ -6,10 +6,16 @@ const EE_SECRET = /^ee([0-9a-f]{32})([0-9a-f]+)$/i;
 
 function validateHost(value) {
   let host = String(value ?? '').trim();
-  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  if (host.startsWith('[') && host.endsWith(']') && host.includes(':')) host = host.slice(1, -1);
   if (!host || host.length > 253) throw new Error('Host/IP is required and must be at most 253 characters');
   if (/\s/.test(host) || /[\/?#@&=]/.test(host) || !/^[A-Za-z0-9._:-]+$/.test(host)) {
     throw new Error('Host/IP must be a hostname, IPv4 address, or IPv6 address without a scheme or path');
+  }
+  if (host.includes(':')) {
+    try { new URL('http://['+host+']/'); } catch { throw Error('Invalid IPv6 host'); }
+  } else if (host.split('.').some(label=>!label || label.length>63 || label.startsWith('-') || label.endsWith('-')) ||
+    (/^[0-9.]+$/.test(host) && (host.split('.').length!==4 || host.split('.').some(n=>+n>255 || String(+n)!==n)))) {
+    throw Error('Invalid hostname or IPv4 address');
   }
   return host;
 }
@@ -39,7 +45,7 @@ function markedSecret(raw, dd) {
 
 function validatePort(value) {
   const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!/^\d+$/.test(String(value)) || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Port must be an integer from 1 to 65535');
   }
   return port;
@@ -67,6 +73,12 @@ function parseConnectionLink(link) {
     throw new Error('Connection link must use tg://proxy or tg://webproxy');
   }
   const isWeb = parsed.hostname === 'webproxy';
+  const keys = isWeb ? ['server','secret'] : ['server','secret','port'];
+  if (typeof link!=='string' || !link.startsWith('tg://'+parsed.hostname+'?') ||
+      /[\s#]/.test(link) || parsed.searchParams.size!==keys.length ||
+      keys.some(key=>!parsed.searchParams.get(key) || /\s/.test(parsed.searchParams.get(key)))) {
+    throw Error('Invalid or incomplete proxy link');
+  }
   const server = parsed.searchParams.get('server') || '';
   const raw = parsed.searchParams.get('secret');
   if (isWeb && server.includes('/')) {

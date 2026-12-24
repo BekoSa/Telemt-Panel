@@ -3,7 +3,7 @@ import userPolicy from './user-policy.cjs';
 
 const {findUserQuota} = userPolicy;
 
-const fmtBytes = value => value == null ? '—' : value < 1024 ? `${value}B` : value < 1048576 ? `${(value/1024).toFixed(1)}KB` : value < 1073741824 ? `${(value/1048576).toFixed(2)}MB` : `${(value/1073741824).toFixed(2)}GB`;
+const fmtBytes = value => value == null ? '—' : value < 1024 ? `${value} B` : value < 1048576 ? `${(value/1024).toFixed(1)} KiB` : value < 1073741824 ? `${(value/1048576).toFixed(2)} MiB` : `${(value/1073741824).toFixed(2)} GiB`;
 const fmtTs = seconds => seconds ? new Date(seconds * 1000).toLocaleString() : '—';
 
 export default function UserQuotaRuntime({user, apiFn}) {
