@@ -145,7 +145,51 @@ function buildGeneralLinksPatch(host, port) {
   };
 }
 
+// Only advertised endpoints belong in a public link. Never infer one from the
+// panel's origin, the API URL, TLS masking domain, or a WEB backend address.
+function publicHost(value) {
+  try {
+    if (typeof value !== 'string') return '';
+    const host = validateHost(value);
+    if (host.includes(':')) {
+      const canonical = new URL('http://[' + host + ']/').hostname;
+      return /^\[[23][0-9a-f]{3}:/.test(canonical) ? host : '';
+    }
+    if (/^[0-9.]+$/.test(host)) {
+      const [a,b] = host.split('.').map(Number);
+      if ([0,10,127].includes(a) || a >= 224 || (a === 100 && b >= 64 && b < 128) ||
+          (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) ||
+          (a === 192 && b === 168) || (a === 198 && [18,19].includes(b))) return '';
+      return host;
+    }
+    const name = validateWebHost(host);
+    if (/\.(localhost|internal|local|lan|home|invalid|home\.arpa)$/.test(name)) return '';
+    return new URL('https://' + name).hostname === name ? name : '';
+  } catch { return ''; }
+}
+
+function resolveEndpoint(config, parsed = {}) {
+  const links = config?.general?.links || {};
+  const listeners = Array.isArray(config?.server?.listeners) ? config.server.listeners : [];
+  const listener = listeners.length === 1 ? listeners[0] : null;
+  const advertised = listener?.announce?.trim() || listener?.announce_ip;
+  // With multiple listeners only the supplied template identifies its endpoint.
+  const host = publicHost(links.public_host?.trim() || advertised || parsed.host);
+  const port = links.public_port ?? listeners[0]?.port ?? config?.server?.port ?? parsed.port;
+  try { return {host,port:validatePort(port)}; }
+  catch { return {host,port:''}; }
+}
+
+function webTarget(vhosts, username, selection) {
+  const matches = vhosts.map((v,i)=>v.profiles?.some(p=>p.user===username) ? i : -1).filter(i=>i>=0);
+  const index = selection === undefined ? (matches.length === 1 ? matches[0] : null) : selection;
+  const target = vhosts[index];
+  const host = target?.hosts ? '' : publicHost(target?.host);
+  return {index, host: host && !/^[0-9.]+$|:/.test(host) ? host : ''};
+}
+
 module.exports = {
+  publicHost, resolveEndpoint, webTarget,
   validateHost,
   validateWebHost,
   validatePort,

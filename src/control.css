@@ -71,3 +71,24 @@ body button:focus-visible,body summary:focus-visible{outline:2px solid var(--acc
   .link-endpoint{grid-template-columns:1fr;gap:0}
   dialog.modal .form-row>div{font-size:12px!important}
 }
+
+/* Let long translated labels, API paths and unbroken identifiers reflow. */
+.main,dialog.modal{min-width:0;overflow-wrap:anywhere}
+.main :is(.tabs,.page-hdr,.page-actions,.page-title,.card-title,.map-header,.map-header>div),
+dialog.modal :is(.modal-title,.modal-footer){flex-wrap:wrap}
+.main :is(.page-actions,.page-title,.badge,.card,.stat-card,.data-grid,.data-val),
+dialog.modal .form-row{min-width:0;max-width:100%}
+.main .tab{background:none;border:0;border-bottom:2px solid transparent;font-family:inherit;white-space:normal;min-height:40px}
+.main .tab.active{border-bottom-color:var(--accent)}
+.main .tab:hover{background:var(--bg2)}
+.main .btn{white-space:normal}
+.main canvas{max-width:100%}
+.tbl-wrap td{overflow-wrap:anywhere;max-width:32rem}
+.main .comp-row{grid-template-columns:1.5fr 1fr 1fr 1fr 2fr;gap:8px}
+@media(max-width:900px){
+  .main .comp-row{grid-template-columns:repeat(3,minmax(0,1fr));padding:10px}
+  .main .comp-row-hdr{display:none}
+  .comp-row>div:first-child,.comp-row>div:last-child{grid-column:1/-1}
+  .comp-row>div[data-label]::before{content:attr(data-label);display:block;font:12px var(--sans);color:var(--text2)}
+  .main .tab{padding:10px 12px}
+}
