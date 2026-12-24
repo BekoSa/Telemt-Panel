@@ -114,3 +114,45 @@ test('3.5.17 WEB links match upstream base_path examples in both modes', () => {
     assert.throws(() => buildConnectionLink({kind:'web-dd',host,secret}));
   }
 });
+
+const {resolveEndpoint, webTarget, publicHost} = require('../src/link-configurator.cjs');
+
+test('3.5.17 advertised host and port are independent, including reverse proxy overrides', () => {
+  const local={host:'127.0.0.1',port:8444};
+  const server={port:8443,listeners:[{ip:'127.0.0.1',port:8444,announce:'edge.example.org'}]};
+  assert.deepEqual(resolveEndpoint({server},local),{host:'edge.example.org',port:8444});
+  const general={links:{public_host:'public.example.org',public_port:9443}};
+  assert.deepEqual(resolveEndpoint({server,general},local),{host:'public.example.org',port:9443});
+  assert.deepEqual(resolveEndpoint({general:{links:{public_port:9443}}},{host:'[2001:db8::1]',port:80}),{host:'2001:db8::1',port:9443});
+  assert.deepEqual(resolveEndpoint({server:{listeners:[{announce_ip:'203.0.113.7'}],port:8443}}),{host:'203.0.113.7',port:8443});
+  assert.deepEqual(resolveEndpoint({web:{vhosts:[{host:'web.example.org'}]},censorship:{tls_domain:'mask.example.org'}}),{host:'',port:''});
+});
+
+test('missing or unsafe public addresses never produce automatic links',()=>{
+  for(const host of ['UNKNOWN','localhost','host.docker.internal','svc.cluster.local','0.0.0.0','127.0.0.1','10.1.1.1','172.19.0.2','192.168.3.4','169.254.1.1','100.64.1.2','::','::1','::ffff:127.0.0.1','fe80::a','fd12::a','224.1.1.1','127.1','0x7f000001','https://foo.org','foo.org:443']){
+    assert.equal(publicHost(host),'',host);
+    assert.equal(resolveEndpoint({}, {host,port:443}).host,'');
+  }
+  assert.equal(resolveEndpoint({general:{links:{public_host:'localhost'}}},{host:'old.example.org'}).host,'');
+});
+
+test('WEB defaults require an unambiguous user profile and concrete host',()=>{
+  const profile={profiles:[{user:'demo'}]};
+  const vhosts=[{host:'other.example.org'},{...profile,host:'web.example.org',public_addr:'192.0.2.1:443'}];
+  assert.deepEqual(webTarget(vhosts,'demo'),{index:1,host:'web.example.org'});
+  assert.deepEqual(webTarget(vhosts,'missing'),{index:null,host:''});
+  assert.deepEqual(webTarget([...vhosts,vhosts[1]],'demo'),{index:null,host:''});
+  assert.equal(webTarget([{...profile,host:'*.example.org'}],'demo').host,'');
+  assert.equal(webTarget([{...profile,hosts:['one.example.org','two.example.org']}],'demo').host,'');
+});
+
+test('multiple listeners preserve the selected address and FakeTLS SNI',()=>{
+  const config={server:{listeners:[{announce:'first.example.org',port:7443},{announce:'second.example.org'}]}};
+  const secret='ee'+SECRET+'6d61736b2e6578616d706c652e6f7267';
+  const parsed=parseConnectionLink('tg://proxy?server=second.example.org&port=7443&secret='+secret);
+  assert.deepEqual(resolveEndpoint(config,parsed),{host:'second.example.org',port:7443});
+  assert.equal(resolveEndpoint(config).host,'');
+  const link=buildConnectionLink({kind:'tls',...resolveEndpoint(config,parsed),secret:parsed.rawSecret});
+  assert.equal(parseConnectionLink(link).rawSecret,secret);
+  assert.equal(webTarget([{host:'203.0.113.1'}],'demo',0).host,'');
+});

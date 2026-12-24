@@ -1,12 +1,12 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {useReveal} from './privacy.jsx';
+import {PrivateLink,useReveal} from './privacy.jsx';
 import control from './control.cjs';
 import linkTools from './link-configurator.cjs';
 import webTools from './web-runtime-tools.cjs';
 import './user-ui.css';
 
 const {
-  parseConnectionLink,
+  parseConnectionLink, resolveEndpoint, webTarget, publicHost,
   normalizeBaseSecret,
   buildConnectionLink,
   buildGeneralLinksPatch,
@@ -26,41 +26,30 @@ function collectTemplates(user) {
   for (const mode of ['classic', 'secure', 'tls']) {
     if(!Array.isArray(user?.links?.[mode])) continue;
     for (const [index, link] of user.links[mode].entries()) {
-      try { parseConnectionLink(link); } catch { continue; }
-      out.push({ id: `${mode}:${index}`, mode, link, label: `${MODE_LABELS[mode]} #${index + 1}` });
+      let parsed;
+      try { parsed = parseConnectionLink(link); } catch { continue; }
+      if (parsed.scheme !== 'proxy' || parsed.secretMode !== {classic:'plain',secure:'dd',tls:'ee'}[mode]) continue;
+      out.push({ id: `${mode}:${index}`, mode, parsed, index, label: `${MODE_LABELS[mode]} #${index + 1}` });
     }
   }
   return out;
 }
 
-function initialDraft(user) {
-  const templates = collectTemplates(user);
-  if (!templates.length) return { templates, sourceId: '', kind: 'classic', host: '', port: '', secret: '' };
-  const first = templates[0];
-  try {
-    const parsed = parseConnectionLink(first.link);
-    return {
-      templates,
-      sourceId: first.id,
-      kind: first.mode,
-      host: parsed.host,
-      port: String(parsed.port),
-      secret: first.mode === 'tls' ? parsed.rawSecret : parsed.baseSecret,
-    };
-  } catch {
-    return { templates, sourceId: first.id, kind: first.mode, host: '', port: '', secret: '' };
-  }
+function templateSecret(template) {
+  return template.mode === 'tls' ? template.parsed.rawSecret : template.parsed.baseSecret;
 }
 
 export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSaving, blocked }) {
-  const initial = useMemo(() => initialDraft(user), [user]);
-  const templates = initial.templates;
+  const templates = useMemo(() => collectTemplates(user), [user]);
   const hasTls = templates.some(t => t.mode === 'tls');
-  const [sourceId, setSourceId] = useState(initial.sourceId);
-  const [kind, setKind] = useState(initial.kind);
-  const [host, setHost] = useState(initial.host);
-  const [port, setPort] = useState(initial.port);
-  const [secret, setSecret] = useState(initial.secret);
+  const first = templates.find(t=>publicHost(t.parsed.host)) || templates[0];
+  const [sourceId, setSourceId] = useState(first?.id || '');
+  const source = templates.find(t => t.id === sourceId);
+  const [kind, setKind] = useState(first?.mode || 'classic');
+  const [manualHost, setHost] = useState(null);
+  const [manualPort, setPort] = useState(null);
+  const [webHost, setWebHost] = useState(null);
+  const [secret, setSecret] = useState(first ? templateSecret(first) : '');
   const [shown,reveal]=useReveal();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
@@ -69,10 +58,8 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
     loading: true,
     readOnly: false,
     revision: null,
-    publicHost: '',
-    publicPort: null,
     config: null,
-    vhostIndex: null,
+    vhostIndex: undefined,
     error: null,
   });
 
@@ -87,21 +74,14 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
         apiFn('/health').catch(() => null),
         apiFn('/capabilities').catch(e=>e.status===404?null:{data:null}),
       ]);
-      const links = config?.data?.general?.links || {};
-      const loadedVhosts = Array.isArray(config?.data?.web?.vhosts) ? config.data.web.vhosts : [];
-      const matchedVhost = loadedVhosts.findIndex(v => v?.host === (initial.host || host));
       setTelemt({
         loading: false,
         readOnly: health?.data?.read_only !== false || (discovery!==null && !control.allowed(discovery.data,'config_patch')),
         revision: config?.revision || null,
-        publicHost: links.public_host || '',
-        publicPort: links.public_port ?? null,
         config: config?.data || {},
-        vhostIndex: matchedVhost >= 0 ? matchedVhost : (loadedVhosts.length ? 0 : null),
+        vhostIndex: undefined,
         error: null,
       });
-      setHost(value => value || links.public_host || loadedVhosts[0]?.host || '');
-      setPort(value => value || String(links.public_port || 443));
     } catch (e) {
       setTelemt(s => ({...s, loading: false, readOnly:true, error: e.message || 'Config API unavailable'}));
     }
@@ -113,58 +93,51 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.username]);
 
-  const target = vhosts[telemt.vhostIndex];
+  const selected = webTarget(vhosts,user.username,telemt.vhostIndex);
+  const target = vhosts[selected.index];
+  const defaults = resolveEndpoint(telemt.config, source?.parsed);
+  const host = webMode ? webHost ?? selected.host : manualHost ?? defaults.host;
+  const port = manualPort ?? String(defaults.port);
   const previewOnly = Boolean(target?.hosts || target?.host?.includes('*'));
-  const basePath = webMode ? target?.base_path || '' : '';
+  const basePath = webMode ? target?.base_path?.replace(/^\/+|\/+$/g,'') || '' : '';
   const generated = useMemo(() => {
-    if(webMode && telemt.loading) return {value:'',error:'Checking WEB path…'};
+    if(telemt.loading) return {value:'',error:'Checking public address…'};
+    if(webMode && vhosts.length && !target) return {value:'',error:'Select a WEB vhost to confirm its path.'};
+    if(!publicHost(host)) return {value:'',error:webMode?'Enter a public WEB hostname.':'Enter a public host or configure general.links.public_host in Telemt.'};
     try {
       return { value: buildConnectionLink({ kind, host, port: webMode ? 443 : port, secret, basePath }), error: null };
     } catch (e) {
       return { value: '', error: e.message };
     }
-  }, [kind, host, port, secret, webMode, basePath, telemt.loading]);
+  }, [kind, host, port, secret, webMode, basePath, target, vhosts.length, telemt.loading]);
 
   const applyTemplate = (id) => {
     const template = templates.find(t => t.id === id);
     setSourceId(id);
     setMessage(null);
     if (!template) return;
-    try {
-      const parsed = parseConnectionLink(template.link);
-      setHost(parsed.host);
-      setPort(String(parsed.port));
-      setKind(template.mode);
-      setSecret(template.mode === 'tls' ? parsed.rawSecret : parsed.baseSecret);
-    } catch (e) {
-      setMessage({ok: false, text: e.message});
-    }
+    setHost(null);
+    setPort(null);
+    setWebHost(null);
+    setKind(template.mode);
+    setSecret(templateSecret(template));
+    reveal(false);
   };
 
   const changeKind = (nextKind) => {
     setMessage(null);
     if (nextKind === 'tls') {
-      const tlsTemplate = templates.find(t => t.mode === 'tls');
+      const tlsTemplate = source?.mode === 'tls' ? source : templates.find(t => t.mode === 'tls');
       if (!tlsTemplate) return;
-      try {
-        const parsed = parseConnectionLink(tlsTemplate.link);
-        setSecret(parsed.rawSecret);
-      } catch (e) {
-        setMessage({ok: false, text: e.message});
-        return;
-      }
+      setSecret(tlsTemplate.parsed.rawSecret);
     } else {
       try { setSecret(normalizeBaseSecret(secret)); }
       catch {
         const fallback = templates.find(t => t.mode !== 'tls') || templates[0];
-        if (fallback) {
-          try { setSecret(parseConnectionLink(fallback.link).baseSecret); } catch {}
-        }
+        if (fallback) setSecret(fallback.parsed.baseSecret);
       }
     }
-    if (!webMode && nextKind.startsWith('web-') && target) {
-      setHost(target.host || target.hosts?.[0] || '');
-    }
+    reveal(false);
     setKind(nextKind);
   };
 
@@ -172,8 +145,10 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
     if (sourceId) applyTemplate(sourceId);
     else {
       setKind('classic');
-      setHost(telemt.publicHost || vhosts[telemt.vhostIndex]?.host || '');
-      setPort(String(telemt.publicPort || 443));
+      setHost(null);
+      setPort(null);
+      setWebHost(null);
+      reveal(false);
       setSecret('');
       setMessage(null);
     }
@@ -196,7 +171,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
   };
 
   const saveToTelemt = async () => {
-    if(saving||blocked) return;
+    if(saving||blocked||!publicHost(host)) return;
     setSaving(true);onSaving(true);
     setMessage(null);
     try {
@@ -207,7 +182,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
       if (webMode) {
         if (!writeRevision) throw new Error('Reload Telemt config before saving WEB vhost changes');
         patch = buildWebVhostPatch(configSnapshot, {
-          vhostIndex: telemt.vhostIndex,
+          vhostIndex: selected.index,
           host,
           username: user.username,
           secretMode: kind === 'web-dd' ? 'dd' : 'plain',
@@ -225,12 +200,10 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
       const saved = await apiFn('/config', 'PATCH', patch, writeRevision);
       const nextConfig = webMode
         ? {...configSnapshot, web:{...(configSnapshot.web || {}), vhosts:patch.web.vhosts}}
-        : configSnapshot;
+        : {...configSnapshot, general:{...configSnapshot.general, links:patch.general.links}};
       setTelemt(s => ({
         ...s,
         revision: saved?.revision || writeRevision || s.revision,
-        publicHost: webMode ? s.publicHost : host,
-        publicPort: webMode ? s.publicPort : Number(port),
         config: nextConfig,
         error: null,
       }));
@@ -252,12 +225,18 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
     }
   };
 
-  const webTargetMissing = webMode && (!vhosts.length || telemt.vhostIndex === null || !vhosts[telemt.vhostIndex]);
+  const webTargetMissing = webMode && !target;
   const webRevisionMissing = webMode && !telemt.revision;
   const saveDisabled = saving || telemt.loading || telemt.readOnly || webTargetMissing || webRevisionMissing;
 
   return (
     <div style={{borderTop:'1px solid var(--border)',paddingTop:14,marginTop:14}}>
+      {!telemt.loading && templates.map(t=>{
+        const endpoint = resolveEndpoint(telemt.config,t.parsed);
+        if (!endpoint.host || !endpoint.port) return null;
+        const value = buildConnectionLink({kind:t.mode,...endpoint,secret:templateSecret(t)});
+        return <PrivateLink key={t.id} value={value} label={t.mode+' #'+(t.index+1)}/>;
+      })}
       <div className="card-title" style={{justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
         <span>Link Configurator</span>
         <span className="badge badge-dim">manual · preview-safe</span>
@@ -288,7 +267,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
       <div className="link-endpoint">
         <div className="form-row">
           <label className="form-label" htmlFor="link-host">{webMode?'WEB hostname':'Host / IP'}</label>
-          <input id="link-host" className="form-input mono" value={host} onChange={e=>setHost(e.target.value)} placeholder="proxy.example.com or 203.0.113.7" spellCheck={false}/>
+          <input id="link-host" className="form-input mono" value={host} onChange={e=>(webMode?setWebHost:setHost)(e.target.value)} placeholder={webMode?'Public WEB hostname':'Public hostname or IP'} spellCheck={false}/>
         </div>
         <div className="form-row">
           <label className="form-label" htmlFor="link-port">Public port</label>
@@ -305,7 +284,7 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
       <div className="form-row">
         <label className="form-label" htmlFor="link-output">Generated link</label>
         <textarea id="link-output" className="form-input mono" rows={3} readOnly value={shown?generated.value:generated.value?"Link hidden":""} placeholder={generated.error || 'Complete the fields to generate a link'} style={{resize:'vertical',wordBreak:'break-all'}}/>
-        {generated.error && <div style={{fontSize:10,color:'var(--err)',marginTop:5}}>{generated.error}</div>}
+        {generated.error && <div role="status" style={{fontSize:12,color:'var(--err)',marginTop:5}}>{generated.error}</div>}
       </div>
 
       <div style={{display:'flex',gap:7,flexWrap:'wrap',marginBottom:12}}>
@@ -324,20 +303,20 @@ export default function ConnectionLinkConfigurator({ user, apiFn, onSaved, onSav
         </div>
         {webMode&&<div className="form-row" style={{marginBottom:8}}>
           <label className="form-label" htmlFor="link-target">WEB vhost target</label>
-          <select id="link-target" className="form-input" value={telemt.vhostIndex??''} onChange={e=>{
-            const index=Number(e.target.value);
+          <select id="link-target" className="form-input" value={selected.index??''} onChange={e=>{
+            const index=e.target.value === '' ? null : Number(e.target.value);
             setTelemt(s=>({...s,vhostIndex:index}));
-            setHost(vhosts[index]?.host || vhosts[index]?.hosts?.[0] || '');
+            setWebHost(null);reveal(false);
           }} disabled={!vhosts.length}>
-            {!vhosts.length&&<option value="">No configured WEB vhosts</option>}
+            <option value="">{vhosts.length?"Select a WEB vhost":"No configured WEB vhosts"}</option>
             {vhosts.map((v,i)=><option key={`${v.host||'vhost'}-${i}`} value={i}>{v.host||v.hosts?.join(', ')||`vhost #${i+1}`}</option>)}
           </select>
           {basePath && <div>WEB base path: <code>{basePath}</code></div>}
           {previewOnly && <div role="status">Preview only. Enter a concrete hostname. Edit grouped or wildcard selectors in Configuration.</div>}
-          {!vhosts.length&&<div style={{fontSize:10,color:'var(--warn)',marginTop:5}}>A WEB vhost cannot be safely invented here because decoy/proxy policy is required. Create the vhost in Configuration first, then return here to bind this user/profile.</div>}
+          {!vhosts.length&&<div style={{fontSize:10,color:'var(--warn)',marginTop:5}}>A WEB vhost cannot be safely invented here. Enter a public WEB hostname only for a manual preview without a base path. To save, create the vhost in Configuration first.</div>}
         </div>}
         <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap'}}>
-          <button className="btn btn-primary btn-sm" onClick={saveToTelemt} disabled={blocked || saveDisabled || (webMode && previewOnly)}>
+          <button className="btn btn-primary btn-sm" onClick={saveToTelemt} disabled={blocked || saveDisabled || !publicHost(host) || (webMode && previewOnly)}>
             {saving?'Saving…':webMode?'Save WEB host/profile to Telemt':'Save public host/port to Telemt'}
           </button>
           {telemt.loading && <span className="last-upd">checking config…</span>}

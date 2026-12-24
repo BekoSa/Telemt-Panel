@@ -12,7 +12,7 @@ import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
 import '@fontsource/dm-sans/600.css';
 import '@fontsource/dm-sans/700.css';
-import {PrivateLink,UserDialog} from './privacy.jsx';
+import {UserDialog} from './privacy.jsx';
 import TelemtConfigPage from './configuration.jsx';
 import './control.css';
 import ConnectionLinkConfigurator from './connection-link-configurator.jsx';
@@ -494,11 +494,9 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
           </div>
         )}
 
-        {['classic','secure','tls'].map(mode=>Array.isArray(u.links?.[mode]) &&
-          u.links[mode].map((link,index)=><PrivateLink key={linkVersion+mode+index} value={link} label={mode+' #'+(index+1)}/>))}
         <UserQuotaRuntime user={u} apiFn={api}/>
 
-        <ConnectionLinkConfigurator key={linkVersion} onSaving={setSavingLink} blocked={!!busyAction}
+        {!loading && <ConnectionLinkConfigurator key={linkVersion} onSaving={setSavingLink} blocked={!!busyAction}
           user={u}
           apiFn={api}
           onSaved={async()=>{
@@ -507,7 +505,7 @@ function UserDetailModal({user:initialUser,onClose,onEdit,cfg}) {
               if(fresh?.data) setUser(fresh.data);
             }catch{}
           }}
-        />
+        />}
 
         {/* Telemt 3.5.7 user controls */}
         <div style={{borderTop:'1px solid var(--border)',paddingTop:14,marginTop:4}}>
@@ -551,7 +549,7 @@ function StatsPage() {
   return (
     <div>
       <div className="page-hdr"><h1 className="page-title"><Icon d={IC.stats} size={20}/>Statistics</h1></div>
-      <div className="tabs">{tabs.map(t=><div key={t.id} className={`tab ${tab===t.id?'active':''}`} onClick={()=>setTab(t.id)}>{t.l}</div>)}</div>
+      <div className="tabs">{tabs.map(t=><button key={t.id} type="button" className={`tab ${tab===t.id?'active':''}`} aria-pressed={tab===t.id} onClick={()=>setTab(t.id)}>{t.l}</button>)}</div>
       {tab==='summary'  &&<StatsSummary/>}
       {tab==='zero'     &&<StatsZero/>}
       {tab==='upstreams'&&<StatsUpstreams/>}
@@ -710,7 +708,7 @@ function RuntimePage(){
   const tabs=[{id:'gates',l:'Gates'},{id:'init',l:'Initialization'},{id:'mepool',l:'ME Pool'},{id:'meq',l:'ME Quality'},{id:'upq',l:'Upstream Quality'},{id:'nat',l:'NAT/STUN'},{id:'selftest',l:'ME Selftest'}];
   return <div>
     <div className="page-hdr"><h1 className="page-title"><Icon d={IC.runtime} size={20}/>Runtime</h1></div>
-    <div className="tabs">{tabs.map(t=><div key={t.id} className={`tab ${tab===t.id?'active':''}`} onClick={()=>setTab(t.id)}>{t.l}</div>)}</div>
+    <div className="tabs">{tabs.map(t=><button key={t.id} type="button" className={`tab ${tab===t.id?'active':''}`} aria-pressed={tab===t.id} onClick={()=>setTab(t.id)}>{t.l}</button>)}</div>
     {tab==='gates'   &&<RuntimeGates/>}
     {tab==='init'    &&<RuntimeInit/>}
     {tab==='mepool'  &&<RuntimeMePool/>}
@@ -765,9 +763,9 @@ function RuntimeInit(){
       <div className="comp-row comp-row-hdr"><div>Component</div><div>Status</div><div>Duration</div><div>Attempts</div><div>Details</div></div>
       {data.components.map(c=><div key={c.id} className="comp-row">
         <div className="mono" style={{fontSize:11}}>{c.title||c.id}</div>
-        <div><span style={{color:sc(c.status),fontFamily:'var(--mono)',fontSize:11}}>{c.status}</span></div>
-        <div className="mono" style={{fontSize:11}}>{c.duration_ms!=null?c.duration_ms+'ms':'—'}</div>
-        <div className="mono" style={{fontSize:11}}>{c.attempts}</div>
+        <div data-label="Status"><span style={{color:sc(c.status),fontFamily:'var(--mono)',fontSize:11}}>{c.status}</span></div>
+        <div data-label="Duration" className="mono" style={{fontSize:11}}>{c.duration_ms!=null?c.duration_ms+'ms':'—'}</div>
+        <div data-label="Attempts" className="mono" style={{fontSize:11}}>{c.attempts}</div>
         <div className="mono" style={{fontSize:11,color:'var(--text3)'}}>{c.details||''}</div>
       </div>)}
     </div></div>}
@@ -903,10 +901,10 @@ function EdgePage(){
   return <div>
     <div className="page-hdr"><h1 className="page-title"><Icon d={IC.edge} size={20}/>Runtime Edge</h1></div>
     <div className="tabs">
-      <div className={`tab ${tab==='connections'?'active':''}`} onClick={()=>setTab('connections')}>Connections</div>
-      <div className={`tab ${tab==='events'?'active':''}`} onClick={()=>setTab('events')}>Events</div>
-      <div className={`tab ${tab==='fingerprints'?'active':''}`} onClick={()=>setTab('fingerprints')}>Fingerprints</div>
-      <div className={`tab ${tab==='web'?'active':''}`} onClick={()=>setTab('web')}>WEB Runtime</div>
+      <button type="button" className={`tab ${tab==='connections'?'active':''}`} aria-pressed={tab==='connections'} onClick={()=>setTab('connections')}>Connections</button>
+      <button type="button" className={`tab ${tab==='events'?'active':''}`} aria-pressed={tab==='events'} onClick={()=>setTab('events')}>Events</button>
+      <button type="button" className={`tab ${tab==='fingerprints'?'active':''}`} aria-pressed={tab==='fingerprints'} onClick={()=>setTab('fingerprints')}>Fingerprints</button>
+      <button type="button" className={`tab ${tab==='web'?'active':''}`} aria-pressed={tab==='web'} onClick={()=>setTab('web')}>WEB Runtime</button>
     </div>
     {tab==='connections'&&<EdgeConnections/>}
     {tab==='events'&&<EdgeEvents/>}
@@ -1588,7 +1586,7 @@ function GlobeMap({users}) {
 
   return(
     <div className="card" style={{padding:0,overflow:'hidden',marginBottom:16}}>
-      <div style={{padding:'10px 20px',display:'flex',alignItems:'center',justifyContent:'space-between',borderBottom:'1px solid var(--border)'}}>
+      <div className="map-header" style={{padding:'10px 20px',display:'flex',alignItems:'center',justifyContent:'space-between',borderBottom:'1px solid var(--border)'}}>
         <div className="card-title" style={{margin:0}}>User Locations</div>
         <div style={{display:'flex',alignItems:'center',gap:12}}>
           <GlobeControls S={S}/>
@@ -1691,9 +1689,9 @@ function PanelSecurityPage() {
         </div>
       </div>
       <div className="tabs">
-        <div className={`tab ${tab==='sessions'?'active':''}`} onClick={()=>setTab('sessions')}>Active Sessions</div>
-        <div className={`tab ${tab==='audit'?'active':''}`}    onClick={()=>setTab('audit')}>Audit Log</div>
-        <div className={`tab ${tab==='config'?'active':''}`}   onClick={()=>setTab('config')}>Config</div>
+        <button type="button" className={`tab ${tab==='sessions'?'active':''}`} aria-pressed={tab==='sessions'} onClick={()=>setTab('sessions')}>Active Sessions</button>
+        <button type="button" className={`tab ${tab==='audit'?'active':''}`} aria-pressed={tab==='audit'} onClick={()=>setTab('audit')}>Audit Log</button>
+        <button type="button" className={`tab ${tab==='config'?'active':''}`} aria-pressed={tab==='config'} onClick={()=>setTab('config')}>Config</button>
       </div>
       {tab==='sessions' && <SessionsPanel/>}
       {tab==='audit'    && <AuditPanel/>}
