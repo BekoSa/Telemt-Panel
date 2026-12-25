@@ -1,8 +1,12 @@
-.env
-.env.*
-!.env.example
-sessions/
-node_modules/
-*.log
-.git
-.gitignore
+# Only the files needed to build and run the panel enter the build context.
+**
+!package.json
+!package-lock.json
+!app.js
+!server.js
+!setup-password.js
+!public/index.html
+!src/*.jsx
+!src/*.cjs
+!src/*.css
+!src/fields-3.5.17.json

@@ -1,14 +1,14 @@
 FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci && find node_modules -type f -name .coveralls.yml -delete
 COPY . .
 RUN npm run build
 
 FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev && find node_modules -type f -name .coveralls.yml -delete
 
 FROM node:24-alpine
 WORKDIR /app
@@ -18,8 +18,8 @@ RUN addgroup -g 1001 -S panel && adduser -u 1001 -S panel -G panel
 
 COPY --from=deps /app/node_modules ./node_modules
 
-# Copy all project files (public/ included, .env excluded via .dockerignore)
-COPY . .
+COPY app.js server.js setup-password.js package.json ./
+COPY public/index.html ./public/index.html
 COPY --from=build /app/public/assets ./public/assets
 
 # Ensure required directories exist even if empty
